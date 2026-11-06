@@ -1,9 +1,9 @@
 /**
  * Edit profile screen (G2.1, `formSheet`).
  *
- * - Prefills from `useMe` (GET /users/me).
- * - Edits displayName/bio/avatar/cover/link → PATCH → canonical overwrite,
- *   so header + search + comment + inbox update together.
+ * - Prefills from `useMe` (GET /users/me) and `useMySocialLinks`.
+ * - Edits displayName/bio/avatar/cover and replaces social links, so header +
+ *   search + comment + inbox update together.
  * - Avatar/cover pickers validate format/size inline and keep the old image
  *   on failure; URL pasting must be a valid URL.
  * - Only reachable from own profile (screens gate the entry button);
@@ -14,7 +14,18 @@ import { router, Stack } from "expo-router";
 import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 
-import { useMe, useUpdateProfile } from "@/entities/user";
+import {
+  SOCIAL_PLATFORMS,
+  toSocialLinkDrafts,
+  useMe,
+  useMySocialLinks,
+  useReplaceSocialLinks,
+  useUpdateProfile,
+  type SocialLink,
+  type SocialLinkDrafts,
+  type SocialPlatform,
+  type User,
+} from "@/entities/user";
 import { pickFromLibrary } from "@/shared/media/picker";
 import { Button, Input, LoadingState, Screen, Text, useTheme } from "@/shared/ui";
 
@@ -23,6 +34,17 @@ import {
   validateProfileImage,
   type ProfileFormErrors,
 } from "../validation";
+
+const SOCIAL_FIELDS: {
+  platform: SocialPlatform;
+  label: string;
+  placeholder: string;
+}[] = [
+  { platform: "facebook", label: "Facebook", placeholder: "https://facebook.com/…" },
+  { platform: "tiktok", label: "TikTok", placeholder: "https://tiktok.com/@…" },
+  { platform: "github", label: "GitHub", placeholder: "https://github.com/…" },
+  { platform: "website", label: "Website", placeholder: "https://…" },
+];
 
 export function handleEditProfileDismiss(): void {
   if (router.canDismiss()) {
@@ -34,8 +56,9 @@ export function handleEditProfileDismiss(): void {
 
 export function EditProfileScreen() {
   const me = useMe();
+  const socialLinks = useMySocialLinks();
 
-  if (me.isPending) {
+  if (me.isPending || socialLinks.isPending) {
     return (
       <Screen style={styles.center} testID="edit-profile-screen">
         <LoadingState label="Loading profile" testID="edit-profile-loading" />
@@ -67,41 +90,82 @@ export function EditProfileScreen() {
     );
   }
 
-  return <EditProfileBody initial={me.data} />;
+  if (socialLinks.isError) {
+    return (
+      <Screen style={styles.center} testID="edit-profile-screen">
+        <Text variant="h3">Social links</Text>
+        <Text variant="body" color="textSecondary">
+          Couldn&apos;t load your social links.
+        </Text>
+        <Button
+          title="Retry"
+          testID="edit-profile-social-retry-button"
+          onPress={() => {
+            void socialLinks.refetch();
+          }}
+        />
+        <Button
+          title="Dismiss"
+          variant="secondary"
+          testID="edit-profile-dismiss-button"
+          onPress={handleEditProfileDismiss}
+        />
+      </Screen>
+    );
+  }
+
+  return (
+    <EditProfileBody
+      initial={me.data}
+      initialSocialLinks={socialLinks.data ?? []}
+    />
+  );
 }
 
 function EditProfileBody({
   initial,
+  initialSocialLinks,
 }: {
-  initial: {
-    displayName: string;
-    bio: string | null;
-    avatarUrl: string | null;
-    coverUrl: string | null;
-    link: string | null;
-  };
+  initial: User;
+  initialSocialLinks: SocialLink[];
 }) {
   const theme = useTheme();
   const update = useUpdateProfile();
+  const replaceSocialLinks = useReplaceSocialLinks();
   const [displayName, setDisplayName] = useState(initial.displayName);
   const [bio, setBio] = useState(initial.bio ?? "");
   const [avatarUrl, setAvatarUrl] = useState<string | null>(initial.avatarUrl);
   const [coverUrl, setCoverUrl] = useState<string | null>(initial.coverUrl);
-  const [link, setLink] = useState(initial.link ?? "");
+  const [socialLinks, setSocialLinks] = useState<SocialLinkDrafts>(() => {
+    const drafts = toSocialLinkDrafts(initialSocialLinks);
+    if (drafts.website.length === 0 && initial.link) drafts.website = initial.link;
+    return drafts;
+  });
   const [errors, setErrors] = useState<ProfileFormErrors>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [picking, setPicking] = useState<"avatar" | "cover" | null>(null);
+  const isSaving = update.isPending || replaceSocialLinks.isPending;
 
-  // `EditProfileBody` mounts only after `useMe` succeeds, so `initial`
-  // is stable for this edit session (mirrors `EditPostBody`).
-  const values = { displayName, bio, avatarUrl, coverUrl, link };
+  const values = { displayName, bio, avatarUrl, coverUrl, link: "", socialLinks };
   const trimmedName = displayName.trim();
   const canSave =
     trimmedName.length > 0 &&
     trimmedName.length <= 50 &&
     bio.trim().length <= 160 &&
-    !update.isPending &&
+    SOCIAL_PLATFORMS.every((platform) => {
+      const raw = socialLinks[platform].trim();
+      return raw.length === 0 || errors[platform] === undefined;
+    }) &&
+    !isSaving &&
     picking === null;
+
+  function setSocialLink(platform: SocialPlatform, next: string): void {
+    setSocialLinks((prev) => ({ ...prev, [platform]: next }));
+    if (errors[platform]) {
+      setErrors((prev) => ({ ...prev, [platform]: undefined }));
+    }
+    if (replaceSocialLinks.isError) replaceSocialLinks.reset();
+  }
 
   async function pickImage(kind: "avatar" | "cover"): Promise<void> {
     setPicking(kind);
@@ -136,14 +200,18 @@ function EditProfileBody({
     const fieldErrors = validateProfileForm(values);
     setErrors(fieldErrors);
     if (Object.keys(fieldErrors).length > 0) return;
-    update.mutate(values, {
-      onSuccess: () => {
+    void (async () => {
+      try {
+        await update.mutateAsync(values);
+        await replaceSocialLinks.mutateAsync({
+          userId: initial.id,
+          drafts: socialLinks,
+        });
         handleEditProfileDismiss();
-      },
-      onError: () => {
+      } catch {
         setSubmitError("Couldn't save your profile. Tap Save to retry.");
-      },
-    });
+      }
+    })();
   };
 
   return (
@@ -156,18 +224,18 @@ function EditProfileBody({
               variant="ghost"
               size="sm"
               testID="edit-profile-cancel-button"
-              disabled={update.isPending}
+              disabled={isSaving}
               onPress={handleEditProfileDismiss}
             />
           ),
           headerRight: () => (
             <Button
-              title={update.isPending ? "Saving…" : "Save"}
+              title={isSaving ? "Saving…" : "Save"}
               variant="primary"
               size="sm"
               testID="edit-profile-save-button"
               disabled={!canSave}
-              loading={update.isPending}
+              loading={isSaving}
               style={{ borderRadius: theme.radius.full }}
               onPress={save}
             />
@@ -185,7 +253,7 @@ function EditProfileBody({
           }}
           placeholder="Display name"
           maxLength={50}
-          editable={!update.isPending}
+          editable={!isSaving}
           testID="edit-profile-name-input"
           error={errors.displayName}
         />
@@ -200,24 +268,27 @@ function EditProfileBody({
           placeholder="Short bio (max 160 characters)"
           multiline
           maxLength={160}
-          editable={!update.isPending}
+          editable={!isSaving}
           testID="edit-profile-bio-input"
           error={errors.bio}
         />
-        <Input
-          label="Link"
-          value={link}
-          onChangeText={(next) => {
-            setLink(next);
-            if (errors.link) setErrors((p) => ({ ...p, link: undefined }));
-            if (update.isError) update.reset();
-          }}
-          placeholder="https://…"
-          autoCapitalize="none"
-          editable={!update.isPending}
-          testID="edit-profile-link-input"
-          error={errors.link}
-        />
+        <Text variant="labelStrong">Social links</Text>
+        {SOCIAL_FIELDS.map((field) => (
+          <Input
+            key={field.platform}
+            label={field.label}
+            value={socialLinks[field.platform]}
+            onChangeText={(next) => {
+              setSocialLink(field.platform, next);
+            }}
+            placeholder={field.placeholder}
+            autoCapitalize="none"
+            keyboardType="url"
+            editable={!isSaving}
+            testID={`edit-profile-${field.platform}-input`}
+            error={errors[field.platform]}
+          />
+        ))}
         <View style={styles.imageRow}>
           <View style={styles.imageFlex}>
             <Input
@@ -229,7 +300,7 @@ function EditProfileBody({
               }}
               placeholder="https://…"
               autoCapitalize="none"
-              editable={!update.isPending}
+              editable={!isSaving}
               testID="edit-profile-avatar-input"
               error={errors.avatarUrl}
             />
@@ -239,7 +310,7 @@ function EditProfileBody({
             variant="secondary"
             size="sm"
             testID="edit-profile-avatar-pick-button"
-            disabled={update.isPending || picking !== null}
+            disabled={isSaving || picking !== null}
             onPress={() => {
               void pickImage("avatar");
             }}
@@ -256,7 +327,7 @@ function EditProfileBody({
               }}
               placeholder="https://…"
               autoCapitalize="none"
-              editable={!update.isPending}
+              editable={!isSaving}
               testID="edit-profile-cover-input"
               error={errors.coverUrl}
             />
@@ -266,7 +337,7 @@ function EditProfileBody({
             variant="secondary"
             size="sm"
             testID="edit-profile-cover-pick-button"
-            disabled={update.isPending || picking !== null}
+            disabled={isSaving || picking !== null}
             onPress={() => {
               void pickImage("cover");
             }}

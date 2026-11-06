@@ -1,7 +1,7 @@
 /**
  * Profile header (G2.1, PF4.1).
  *
- * Presentational: cover 140 → Avatar 96 overlapping by −32 → names, bio/link,
+ * Presentational: cover 140 → Avatar 96 overlapping by −32 → names, bio/social links,
  * one stats line, then the full-width action slot. The follow/edit action and
  * list navigation are injected from the screen so this stays dumb. Reads the
  * canonical `User` so edits propagate.
@@ -15,14 +15,17 @@ import { Link } from "expo-router";
 import type { ReactNode } from "react";
 import { Pressable, StyleSheet, View, type LayoutChangeEvent } from "react-native";
 
-import { Avatar, type User } from "@/entities/user";
+import { Avatar, type SocialLink, type User } from "@/entities/user";
 import { hrefs } from "@/shared/navigation/hrefs";
 import { Text, useTheme } from "@/shared/ui";
+
+import { SocialLinksRow } from "./social-links-row";
 
 const COVER_HEIGHT = 140;
 
 export type ProfileHeaderProps = {
   user: User;
+  socialLinks?: SocialLink[];
   postsCount?: number;
   followersCount?: number;
   followingCount?: number;
@@ -58,6 +61,7 @@ function CountLink({
 
 export function ProfileHeader({
   user,
+  socialLinks,
   postsCount,
   followersCount,
   followingCount,
@@ -115,14 +119,11 @@ export function ProfileHeader({
             {user.bio}
           </Text>
         ) : null}
-        {user.link ? (
-          <Text
-            variant="label"
-            color="textSecondary"
-            testID={testID ? `${testID}-link` : undefined}
-          >
-            {user.link}
-          </Text>
+        {socialLinks && socialLinks.length > 0 ? (
+          <SocialLinksRow
+            links={socialLinks}
+            testID={testID ? `${testID}-social-links` : undefined}
+          />
         ) : null}
         {statsVisible ? (
           <View style={styles.stats}>

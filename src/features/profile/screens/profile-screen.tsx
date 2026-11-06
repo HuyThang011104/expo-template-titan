@@ -16,7 +16,12 @@ import Animated, { useAnimatedStyle } from "react-native-reanimated";
 
 import { useUserPosts } from "@/entities/post";
 import { useSavedPosts } from "@/entities/saved";
-import { useFollowRequests, useMe, useRelationship } from "@/entities/user";
+import {
+  useFollowRequests,
+  useMe,
+  useMySocialLinks,
+  useRelationship,
+} from "@/entities/user";
 import { useSession } from "@/shared/auth";
 import { hrefs } from "@/shared/navigation/hrefs";
 import { Button, ErrorState, LoadingState, Screen, Tabs, Text, useTheme } from "@/shared/ui";
@@ -41,6 +46,7 @@ export function ProfileScreen() {
   const theme = useTheme();
   const me = useMe();
   const userId = me.data?.id ?? "";
+  const socialLinks = useMySocialLinks();
   const rel = useRelationship(userId);
   const requests = useFollowRequests();
   const posts = useUserPosts(userId);
@@ -221,6 +227,7 @@ export function ProfileScreen() {
     >
       <ProfileHeader
         user={user}
+        socialLinks={socialLinks.data}
         testID={`profile-header-${user.handle}`}
         postsCount={posts.postIds.length}
         countsVisible={rel.isSuccess}

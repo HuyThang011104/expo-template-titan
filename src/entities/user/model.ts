@@ -34,6 +34,15 @@ export type PrivacySettings = {
   tagAudience: TagAudience;
 };
 
+export const SOCIAL_PLATFORMS = ["facebook", "tiktok", "github", "website"] as const;
+
+export type SocialPlatform = (typeof SOCIAL_PLATFORMS)[number];
+
+export type SocialLink = {
+  platform: SocialPlatform;
+  url: string;
+};
+
 export const DEFAULT_PRIVACY_SETTINGS: PrivacySettings = {
   messageAudience: "everyone",
   postVisibility: "public",

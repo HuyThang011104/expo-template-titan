@@ -26,6 +26,7 @@ import {
   useMe,
   useRelationship,
   useUserByHandle,
+  useUserSocialLinks,
 } from "@/entities/user";
 import { hrefs } from "@/shared/navigation/hrefs";
 import {
@@ -67,6 +68,7 @@ function UserDetailBody({ handle }: { handle: string }) {
   const theme = useTheme();
   const userQuery = useUserByHandle(handle);
   const userId = userQuery.data?.id ?? "";
+  const socialLinks = useUserSocialLinks(userId);
   const me = useMe();
   // `useRelationship` seeds the same canonical entry `getViewBlockReason`
   // reads below, so gating never uses a stale copy.
@@ -116,6 +118,7 @@ function UserDetailBody({ handle }: { handle: string }) {
   const header = (
     <ProfileHeader
       user={user}
+      socialLinks={socialLinks.data}
       testID={`profile-header-${user.handle}`}
       postsCount={blockReason === null ? posts.postIds.length : 0}
       countsVisible={rel.isSuccess}

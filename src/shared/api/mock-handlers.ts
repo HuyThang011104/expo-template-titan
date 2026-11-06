@@ -62,6 +62,50 @@ const mockUsers = [
   },
 ];
 
+type MockSocialLinkWire = {
+  platform: "facebook" | "instagram" | "github" | "linkedin" | "website" | "other";
+  label: string | null;
+  url: string;
+  displayOrder: number;
+};
+
+const mockSocialLinksByUser: Record<string, MockSocialLinkWire[]> = {
+  "u-1": [
+    {
+      platform: "facebook",
+      label: null,
+      url: "https://facebook.com/ava.stone",
+      displayOrder: 0,
+    },
+    {
+      platform: "other",
+      label: "TikTok",
+      url: "https://tiktok.com/@ava.stone",
+      displayOrder: 1,
+    },
+    {
+      platform: "github",
+      label: null,
+      url: "https://github.com/ava-stone",
+      displayOrder: 2,
+    },
+    {
+      platform: "website",
+      label: null,
+      url: "https://titan.example/ava",
+      displayOrder: 3,
+    },
+  ],
+  "u-2": [
+    {
+      platform: "website",
+      label: null,
+      url: "https://liam.example",
+      displayOrder: 0,
+    },
+  ],
+};
+
 /** Mirrors the post fixtures (kept in sync by hand; boundary forbids importing). */
 const mockPosts = [
   {
@@ -758,6 +802,95 @@ function allMockUsers(): FeedMockAuthor[] {
 
 function findMockUser(id: string): FeedMockAuthor | undefined {
   return allMockUsers().find((candidate) => candidate.id === id);
+}
+
+function apiEnvelope<T>(path: string, data: T) {
+  return {
+    success: true,
+    statusCode: 200,
+    path,
+    timestamp: new Date().toISOString(),
+    data,
+  };
+}
+
+function mockProfileResponse(userId: string, path: string): Response {
+  const user = findMockUser(userId);
+  if (!user) return notFound("GET", path);
+  return jsonResponse(
+    apiEnvelope(path, {
+      userId: user.id,
+      displayName: user.displayName,
+      socialLinks: mockSocialLinksByUser[user.id] ?? [],
+    }),
+    200,
+  );
+}
+
+function mockReplaceSocialLinksResponse(bodyText: string | null): Response {
+  const me = mockUsers[0];
+  if (!me) return notFound("PUT", "/api/me/profile/social-links");
+  let rawLinks: unknown;
+  try {
+    const parsed: unknown = bodyText ? (JSON.parse(bodyText) as unknown) : null;
+    if (parsed === null || typeof parsed !== "object" || !("links" in parsed)) {
+      return jsonResponse({ message: "[mock] Invalid JSON" }, 400);
+    }
+    rawLinks = (parsed as { links: unknown }).links;
+  } catch {
+    return jsonResponse({ message: "[mock] Invalid JSON" }, 400);
+  }
+  if (!Array.isArray(rawLinks) || rawLinks.length > 20) {
+    return jsonResponse({ message: "[mock] Invalid social links" }, 400);
+  }
+
+  const platforms = new Set([
+    "facebook",
+    "instagram",
+    "github",
+    "linkedin",
+    "website",
+    "other",
+  ]);
+  const next: MockSocialLinkWire[] = [];
+  for (const entry of rawLinks) {
+    if (entry === null || typeof entry !== "object") {
+      return jsonResponse({ message: "[mock] Invalid social link" }, 400);
+    }
+    const candidate = entry as Record<string, unknown>;
+    const platform = candidate["platform"];
+    const label = candidate["label"];
+    const url = candidate["url"];
+    const displayOrder = candidate["displayOrder"];
+    if (typeof platform !== "string" || !platforms.has(platform)) {
+      return jsonResponse({ message: "[mock] Invalid platform" }, 400);
+    }
+    if (label !== undefined && label !== null && typeof label !== "string") {
+      return jsonResponse({ message: "[mock] Invalid label" }, 400);
+    }
+    if (typeof url !== "string" || url.trim().length === 0) {
+      return jsonResponse({ message: "[mock] Invalid URL" }, 400);
+    }
+    if (displayOrder !== undefined && typeof displayOrder !== "number") {
+      return jsonResponse({ message: "[mock] Invalid displayOrder" }, 400);
+    }
+    next.push({
+      platform: platform as MockSocialLinkWire["platform"],
+      label: typeof label === "string" ? label : null,
+      url: url.trim(),
+      displayOrder: typeof displayOrder === "number" ? displayOrder : next.length,
+    });
+  }
+
+  mockSocialLinksByUser[me.id] = next;
+  return jsonResponse(
+    apiEnvelope("/api/me/profile/social-links", {
+      profileId: me.id,
+      changed: true,
+      linkCount: next.length,
+    }),
+    200,
+  );
 }
 
 /**
@@ -1722,7 +1855,15 @@ function defaultEntityResponse(
   if (method === "GET" && (path === "/me" || path === "/users/me")) {
     return jsonResponse(mockUsers[0], 200);
   }
+  if (method === "GET" && path === "/api/me/profile") {
+    const me = mockUsers[0];
+    return me ? mockProfileResponse(me.id, path) : notFound(method, path);
+  }
   if (method === "GET") {
+    const publicProfileMatch = /^\/api\/profiles\/([^/]+)$/.exec(path);
+    if (publicProfileMatch?.[1]) {
+      return mockProfileResponse(decodeURIComponent(publicProfileMatch[1]), path);
+    }
     if (path === "/search") {
       return searchResponse(query["q"] ?? "", query["cursor"] ?? null);
     }
@@ -1901,6 +2042,12 @@ function defaultEntityResponse(
     const savedMatch = /^\/saved\/([^/]+)$/.exec(path);
     if (savedMatch?.[1]) {
       return mockSavePostResponse(decodeURIComponent(savedMatch[1]));
+    }
+    return null;
+  }
+  if (method === "PUT") {
+    if (path === "/api/me/profile/social-links") {
+      return mockReplaceSocialLinksResponse(bodyText);
     }
     return null;
   }

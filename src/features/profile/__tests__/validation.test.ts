@@ -62,4 +62,23 @@ describe("validateProfileForm", () => {
     });
     expect(errors).toEqual({});
   });
+
+  it("rejects invalid social link URLs inline", () => {
+    const errors = validateProfileForm({
+      displayName: "Ava",
+      bio: "",
+      avatarUrl: null,
+      coverUrl: null,
+      link: "",
+      socialLinks: {
+        facebook: "not a url",
+        tiktok: "",
+        github: "github.com/ava",
+        website: "",
+      },
+    });
+    expect(errors.facebook).toBeTruthy();
+    expect(errors.github).toBeUndefined();
+    expect(errors.tiktok).toBeUndefined();
+  });
 });
