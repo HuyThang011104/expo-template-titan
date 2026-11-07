@@ -1,68 +1,94 @@
-import { router, type ErrorBoundaryProps } from "expo-router";
-import { NativeTabs } from "expo-router/unstable-native-tabs";
+import { router, useSegments, type ErrorBoundaryProps } from "expo-router";
+import { TabList, TabSlot, TabTrigger, Tabs } from "expo-router/ui";
 import { useEffect } from "react";
 
 import { useInbox } from "@/features/inbox";
 import { captureError } from "@/shared/observability";
 import { ErrorScreen } from "@/shared/ui";
+import { GlassTabBar } from "@/shared/ui/navigation/glass-tab-bar";
+import type { GlassTabItem } from "@/shared/ui/navigation/glass-tab-bar.types";
+import { GlassTabButton } from "@/shared/ui/navigation/glass-tab-button";
 
-function unreadLabel(count: number): string | null {
-  if (count <= 0) return null;
-  return count > 99 ? "99+" : String(count);
-}
+const TABS = [
+  {
+    name: "home",
+    href: "/(app)/(home)",
+    segment: "(home)",
+    label: "Home",
+    icon: "home",
+  },
+  {
+    name: "search",
+    href: "/(app)/(search)",
+    segment: "(search)",
+    label: "Search",
+    icon: "search",
+  },
+  {
+    name: "inbox",
+    href: "/(app)/(inbox)",
+    segment: "(inbox)",
+    label: "Inbox",
+    icon: "inbox",
+  },
+  {
+    name: "profile",
+    href: "/(app)/(profile)",
+    segment: "(profile)",
+    label: "Profile",
+    icon: "profile",
+  },
+] as const satisfies readonly GlassTabItem[];
+
+const TAB_SEGMENTS = new Set(["(home)", "(search)", "(inbox)", "(profile)"]);
 
 /**
- * Native tabs root with 5 tabs.
- * Create is `disabled` (blocks the native switch, still emits `tabPress`);
- * the listener pushes the composer sheet. Its route lives at `/create` so it
- * can never win the `/` match over `(home)` on cold start.
- * The inbox badge reads the same entity-backed count as the Inbox screen; the
- * whole layout unmounts on logout, so no fetch happens without a session.
+ * Headless tabs with the glass tab bar. The bar renders on the four root
+ * routes and hides on nested routes (chat detail, create). Create is a
+ * button, not a trigger: it pushes the composer sheet. The inbox badge reads
+ * the same entity-backed count as the Inbox screen; the whole layout
+ * unmounts on logout, so no fetch happens without a session.
  */
 export default function AppTabsLayout() {
-  const badge = unreadLabel(useInbox().unreadCount);
+  const segments = useSegments();
+  const inboxCount = useInbox().unreadCount;
+  const tabSegmentIndex = segments.findIndex((segment) =>
+    TAB_SEGMENTS.has(segment),
+  );
+  const showBar =
+    tabSegmentIndex !== -1 && segments.length === tabSegmentIndex + 1;
 
   return (
-    <NativeTabs>
-      <NativeTabs.Trigger name="(home)">
-        <NativeTabs.Trigger.Label>Home</NativeTabs.Trigger.Label>
-        <NativeTabs.Trigger.Icon
-          sf={{ default: "house", selected: "house.fill" }}
-          md={{ default: "home", selected: "home_filled" }}
-        />
-      </NativeTabs.Trigger>
-      <NativeTabs.Trigger name="(search)">
-        <NativeTabs.Trigger.Label>Search</NativeTabs.Trigger.Label>
-        <NativeTabs.Trigger.Icon sf="magnifyingglass" md="search" />
-      </NativeTabs.Trigger>
-      <NativeTabs.Trigger
-        name="(create)"
-        disabled
-        listeners={{
-          tabPress: () => {
-            router.push("/composer");
-          },
-        }}
-      >
-        <NativeTabs.Trigger.Label>Create</NativeTabs.Trigger.Label>
-        <NativeTabs.Trigger.Icon sf="plus.circle.fill" md="add_circle" />
-      </NativeTabs.Trigger>
-      <NativeTabs.Trigger name="(inbox)">
-        <NativeTabs.Trigger.Label>Inbox</NativeTabs.Trigger.Label>
-        <NativeTabs.Trigger.Icon sf="tray.fill" md="inbox" />
-        {badge ? <NativeTabs.Trigger.Badge>{badge}</NativeTabs.Trigger.Badge> : null}
-      </NativeTabs.Trigger>
-      <NativeTabs.Trigger name="(profile)">
-        <NativeTabs.Trigger.Label>Profile</NativeTabs.Trigger.Label>
-        <NativeTabs.Trigger.Icon sf="person.fill" md="person" />
-      </NativeTabs.Trigger>
-    </NativeTabs>
+    <Tabs>
+      <TabSlot style={{ flex: 1 }} />
+      <TabList asChild>
+        <GlassTabBar
+          items={TABS}
+          hidden={!showBar}
+          onCreate={() => router.push("/composer")}
+        >
+          {TABS.map((item) => (
+            <TabTrigger
+              key={item.name}
+              name={item.name}
+              href={item.href}
+              asChild
+            >
+              <GlassTabButton
+                item={item}
+                badge={item.name === "inbox" ? inboxCount : undefined}
+              />
+            </TabTrigger>
+          ))}
+        </GlassTabBar>
+      </TabList>
+    </Tabs>
   );
 }
 
 /**
- * Tab-scope boundary: a crashing screen falls back here while the native
- * tab bar stays mounted, so users can switch tabs instead of relogging.
+ * Tab-scope boundary: a crashing screen falls back here while the tab bar
+ * stays mounted, so users can switch tabs instead of relogging.
  */
 export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
   useEffect(() => {
