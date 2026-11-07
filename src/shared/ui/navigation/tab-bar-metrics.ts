@@ -1,0 +1,2 @@
+export const GLASS_TAB_BAR_CONTENT_HEIGHT = 60;
+export const GLASS_TAB_BAR_CORNER_RADIUS = 28;

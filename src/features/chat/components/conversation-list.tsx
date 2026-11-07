@@ -7,7 +7,7 @@
 import { FlashList } from "@shopify/flash-list";
 import { StyleSheet, View } from "react-native";
 
-import { EmptyState, LoadingState } from "@/shared/ui";
+import { EmptyState, LoadingState, useTabBarInset } from "@/shared/ui";
 
 import { ConversationRow } from "./conversation-row";
 
@@ -39,6 +39,8 @@ export function ConversationList({
   onRefresh,
   prefetchThread,
 }: ConversationListProps) {
+  const inset = useTabBarInset();
+
   return (
     <FlashList
       testID="chat-list"
@@ -47,6 +49,7 @@ export function ConversationList({
         <ConversationRow conversationId={item} prefetchThread={prefetchThread} />
       )}
       keyExtractor={(id) => id}
+      contentContainerStyle={{ paddingBottom: inset }}
       onEndReached={onEndReached}
       onEndReachedThreshold={0.5}
       onRefresh={onRefresh}

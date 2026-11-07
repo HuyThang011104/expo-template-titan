@@ -19,11 +19,11 @@
 | Phase | Trạng thái | Ghi chú |
 |---|---|---|
 | P0 | Done | Android EAS build `22ed5a9f-d2e9-4e32-9472-6956d3f7c4a8` finished; iOS build không nằm trong phạm vi yêu cầu |
-| P1 | Done (chưa commit) | Headless tabs + bar nền solid; typecheck/lint pass; Android JS export pass |
-| P2 | Pending | Glass surface iOS + fallback Android/web |
-| P3 | Pending | Inset + auto-hide (auto-hide đã làm ở P1 bằng `useSegments`) |
-| P4 | Pending | A11y + polish |
-| P5 | Pending | Test + QA thiết bị |
+| P1 | Done | Headless tabs + bar; commit `8fc883a` |
+| P2 | Done | `GlassSurface` iOS (`expo-liquid-glass-view`) + Android (`expo-blur`) + web/solid fallback |
+| P3 | Done | `TabBarInsetProvider`; inset cho `Screen`, `AppList`, feed, inbox, search; auto-hide giữ ở P1 |
+| P4 | Done | Reduce Transparency + Reduce Motion; `accessibilityRole="tablist"`; dark/light tint |
+| P5 | Done (automated) | 13 test navigation pass; Android JS export pass; QA thiết bị thật chờ EAS/dev build |
 
 > P1 deviations: `GlassTabItem` thêm `segment` để xác định tab active bằng `useSegments` (vì cả 4 group index đều resolve về `/`); component được import trực tiếp từ `src/shared/ui/navigation/**` thay vì barrel để tránh kéo `expo-router/ui` vào mọi test UI.
 

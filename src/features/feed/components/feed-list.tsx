@@ -18,7 +18,7 @@ import { Alert, AppState, StyleSheet } from "react-native";
 import { PostCard, getPostData } from "@/entities/post";
 import { SaveButton } from "@/entities/saved";
 import { hrefs } from "@/shared/navigation/hrefs";
-import { EmptyState, LoadingState } from "@/shared/ui";
+import { EmptyState, LoadingState, useTabBarInset } from "@/shared/ui";
 
 import { logFeedOpenDetail } from "../analytics";
 import { pickActiveVideoId, type FeedMediaKind } from "../hooks/use-active-video-id";
@@ -105,6 +105,7 @@ export function FeedList({
   prefetchPost,
 }: FeedListProps) {
   const queryClient = useQueryClient();
+  const inset = useTabBarInset();
   const [activeVideoId, setActiveVideoId] = useState<string | null>(null);
   const [hiddenIds, setHiddenIds] = useState<ReadonlySet<string>>(() => new Set());
 
@@ -164,6 +165,7 @@ export function FeedList({
         />
       )}
       keyExtractor={(id) => id}
+      contentContainerStyle={{ paddingBottom: inset }}
       onEndReached={onEndReached}
       onEndReachedThreshold={0.5}
       onRefresh={onRefresh}

@@ -13,7 +13,13 @@ import { useEffect, useState } from "react";
 import { Platform, ScrollView, StyleSheet, View } from "react-native";
 
 import { useMe } from "@/entities/user";
-import { EmptyState, ErrorState, LoadingState, Screen } from "@/shared/ui";
+import {
+  EmptyState,
+  ErrorState,
+  LoadingState,
+  Screen,
+  useTabBarInset,
+} from "@/shared/ui";
 
 import {
   logSearchHistorySelect,
@@ -32,6 +38,7 @@ import { SearchBar } from "../components/search-bar";
 import { SearchResults } from "../components/search-results";
 
 export function SearchScreen() {
+  const inset = useTabBarInset();
   const [query, setQuery] = useState("");
   const debounced = useDebouncedValue(query, 300);
   const search = useSearch(debounced);
@@ -89,7 +96,10 @@ export function SearchScreen() {
         />
       )}
       {needsMoreChars ? (
-        <ScrollView testID="search-empty-state">
+        <ScrollView
+          testID="search-empty-state"
+          contentContainerStyle={{ paddingBottom: inset }}
+        >
           <SearchHistoryList
             history={history.history}
             onSelect={(item) => {

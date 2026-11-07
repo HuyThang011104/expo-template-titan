@@ -8,6 +8,8 @@ import { ErrorScreen } from "@/shared/ui";
 import { GlassTabBar } from "@/shared/ui/navigation/glass-tab-bar";
 import type { GlassTabItem } from "@/shared/ui/navigation/glass-tab-bar.types";
 import { GlassTabButton } from "@/shared/ui/navigation/glass-tab-button";
+import { TabBarInsetProvider } from "@/shared/ui/navigation/tab-bar-inset";
+import { shouldShowTabBar } from "@/shared/ui/navigation/tab-bar-utils";
 
 const TABS = [
   {
@@ -40,8 +42,6 @@ const TABS = [
   },
 ] as const satisfies readonly GlassTabItem[];
 
-const TAB_SEGMENTS = new Set(["(home)", "(search)", "(inbox)", "(profile)"]);
-
 /**
  * Headless tabs with the glass tab bar. The bar renders on the four root
  * routes and hides on nested routes (chat detail, create). Create is a
@@ -52,37 +52,35 @@ const TAB_SEGMENTS = new Set(["(home)", "(search)", "(inbox)", "(profile)"]);
 export default function AppTabsLayout() {
   const segments = useSegments();
   const inboxCount = useInbox().unreadCount;
-  const tabSegmentIndex = segments.findIndex((segment) =>
-    TAB_SEGMENTS.has(segment),
-  );
-  const showBar =
-    tabSegmentIndex !== -1 && segments.length === tabSegmentIndex + 1;
+  const showBar = shouldShowTabBar(segments as readonly string[]);
 
   return (
-    <Tabs>
-      <TabSlot style={{ flex: 1 }} />
-      <TabList asChild>
-        <GlassTabBar
-          items={TABS}
-          hidden={!showBar}
-          onCreate={() => router.push("/composer")}
-        >
-          {TABS.map((item) => (
-            <TabTrigger
-              key={item.name}
-              name={item.name}
-              href={item.href}
-              asChild
-            >
-              <GlassTabButton
-                item={item}
-                badge={item.name === "inbox" ? inboxCount : undefined}
-              />
-            </TabTrigger>
-          ))}
-        </GlassTabBar>
-      </TabList>
-    </Tabs>
+    <TabBarInsetProvider enabled={showBar}>
+      <Tabs>
+        <TabSlot style={{ flex: 1 }} />
+        <TabList asChild>
+          <GlassTabBar
+            items={TABS}
+            hidden={!showBar}
+            onCreate={() => router.push("/composer")}
+          >
+            {TABS.map((item) => (
+              <TabTrigger
+                key={item.name}
+                name={item.name}
+                href={item.href}
+                asChild
+              >
+                <GlassTabButton
+                  item={item}
+                  badge={item.name === "inbox" ? inboxCount : undefined}
+                />
+              </TabTrigger>
+            ))}
+          </GlassTabBar>
+        </TabList>
+      </Tabs>
+    </TabBarInsetProvider>
   );
 }
 

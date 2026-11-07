@@ -9,6 +9,7 @@ import {
 } from "react-native";
 import Animated, {
   useAnimatedStyle,
+  useReducedMotion,
   useSharedValue,
   withSpring,
 } from "react-native-reanimated";
@@ -17,9 +18,16 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Icon } from "../icons";
 import { Text } from "../text";
 import { useTheme } from "../theme/use-theme";
+import { GlassSurface } from "./glass-surface";
 import type { GlassTabItem } from "./glass-tab-bar.types";
+import {
+  GLASS_TAB_BAR_CONTENT_HEIGHT,
+  GLASS_TAB_BAR_CORNER_RADIUS,
+} from "./tab-bar-metrics";
+import { resolveActiveSlot } from "./tab-bar-utils";
+import { useReduceTransparency } from "./use-reduce-transparency";
 
-export const GLASS_TAB_BAR_CONTENT_HEIGHT = 60;
+export { GLASS_TAB_BAR_CONTENT_HEIGHT } from "./tab-bar-metrics";
 
 const CREATE_SLOT_INDEX = 2;
 const ROW_PADDING = 8;
@@ -35,27 +43,34 @@ export type GlassTabBarProps = ViewProps & {
   items: readonly GlassTabItem[];
   onCreate: () => void;
   hidden?: boolean;
+  solid?: boolean;
 };
 
 export const GlassTabBar = forwardRef<View, GlassTabBarProps>(
   function GlassTabBar(
-    { items, onCreate, hidden = false, children, style, ...rest },
+    {
+      items,
+      onCreate,
+      hidden = false,
+      solid = false,
+      children,
+      style,
+      ...rest
+    },
     ref,
   ) {
     const theme = useTheme();
     const insets = useSafeAreaInsets();
     const segments = useSegments();
+    const reduceMotion = useReducedMotion();
+    const reduceTransparency = useReduceTransparency();
     const [rowWidth, setRowWidth] = useState(0);
 
-    const activeIndex = items.findIndex((item) =>
-      (segments as readonly string[]).includes(item.segment),
+    const activeSlot = resolveActiveSlot(
+      items,
+      segments as readonly string[],
+      CREATE_SLOT_INDEX,
     );
-    const activeSlot =
-      activeIndex < 0
-        ? 0
-        : activeIndex < CREATE_SLOT_INDEX
-          ? activeIndex
-          : activeIndex + 1;
 
     const slotCount = items.length + 1;
     const innerWidth = Math.max(0, rowWidth - ROW_PADDING * 2);
@@ -63,8 +78,9 @@ export const GlassTabBar = forwardRef<View, GlassTabBarProps>(
     const translateX = useSharedValue(0);
 
     useEffect(() => {
-      translateX.value = withSpring(activeSlot * slotWidth, SPRING);
-    }, [activeSlot, slotWidth, translateX]);
+      const target = activeSlot * slotWidth;
+      translateX.value = reduceMotion ? target : withSpring(target, SPRING);
+    }, [activeSlot, reduceMotion, slotWidth, translateX]);
 
     const pillStyle = useAnimatedStyle(() => ({
       transform: [{ translateX: translateX.value }],
@@ -76,6 +92,10 @@ export const GlassTabBar = forwardRef<View, GlassTabBarProps>(
       <CreateTabButton key="create" onPress={onCreate} />,
       ...triggers.slice(CREATE_SLOT_INDEX),
     ];
+    const surfaceTint =
+      theme.name === "dark"
+        ? "rgba(18,18,20,0.55)"
+        : "rgba(255,255,255,0.35)";
 
     return (
       <View
@@ -86,13 +106,17 @@ export const GlassTabBar = forwardRef<View, GlassTabBarProps>(
           {
             display: hidden ? "none" : "flex",
             paddingBottom: insets.bottom,
-            backgroundColor: theme.color.surface,
-            borderTopColor: theme.color.border,
           },
           style,
         ]}
       >
+        <GlassSurface
+          radius={GLASS_TAB_BAR_CORNER_RADIUS}
+          tint={surfaceTint}
+          solid={solid || reduceTransparency}
+        />
         <View
+          accessibilityRole="tablist"
           style={styles.row}
           onLayout={(event) => {
             setRowWidth(event.nativeEvent.layout.width);
@@ -150,7 +174,6 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    borderTopWidth: StyleSheet.hairlineWidth,
   },
   row: {
     height: GLASS_TAB_BAR_CONTENT_HEIGHT,

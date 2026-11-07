@@ -10,6 +10,7 @@ import {
 } from "react-native";
 import Animated, {
   useAnimatedStyle,
+  useReducedMotion,
   useSharedValue,
   withSpring,
 } from "react-native-reanimated";
@@ -32,14 +33,18 @@ export const GlassTabButton = forwardRef<View, GlassTabButtonProps>(
     { item, isFocused = false, badge, href: _href, style, onPressIn, ...rest },
     ref,
   ) {
+    const reduceMotion = useReducedMotion();
     const scale = useSharedValue(isFocused ? 1.08 : 1);
 
     useEffect(() => {
-      scale.value = withSpring(isFocused ? 1.08 : 1, {
-        damping: 18,
-        stiffness: 220,
-      });
-    }, [isFocused, scale]);
+      const target = isFocused ? 1.08 : 1;
+      scale.value = reduceMotion
+        ? target
+        : withSpring(target, {
+            damping: 18,
+            stiffness: 220,
+          });
+    }, [isFocused, reduceMotion, scale]);
 
     const iconStyle = useAnimatedStyle(() => ({
       transform: [{ scale: scale.value }],
