@@ -19,6 +19,7 @@ import { formatRelative } from "@/shared/lib/date";
 import { Avatar, Card, PressableScale, Skeleton, Text, useTheme } from "@/shared/ui";
 
 import { usePost, usePostAuthor, useViewerId } from "../queries";
+import { postVideoAspectRatio, postVideoPosterUrl } from "../video";
 import { MediaGrid } from "./media-grid";
 import { PostActions } from "./post-actions";
 import { PostBody } from "./post-body";
@@ -152,6 +153,8 @@ export function PostCard({
   const isOwner = !!viewerId && viewerId === post.authorId;
   const [firstMedia] = post.media;
   const singleVideo = post.media.length === 1 && firstMedia?.kind === "video";
+  const videoAspectRatio = postVideoAspectRatio(post.video);
+  const videoPosterUrl = postVideoPosterUrl(post.video);
   const isFlat = surface === "flat";
   const sectionStyle = isFlat ? styles.sectionInset : undefined;
 
@@ -202,6 +205,8 @@ export function PostCard({
             mediaUrl={firstMedia.url}
             isActive={isVideoActive ?? true}
             rounded={!isFlat}
+            aspectRatio={videoAspectRatio}
+            posterUrl={videoPosterUrl}
           />
         </View>
       ) : post.media.length > 0 ? (

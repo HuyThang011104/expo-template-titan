@@ -9,6 +9,7 @@ import { z } from "zod";
 import { logger } from "@/shared/observability/logger";
 
 import type { FeedWireItem, Post } from "./model";
+import { postVideoSchema } from "./video";
 
 const mediaSchema = z.object({
   kind: z.enum(["image", "video"]),
@@ -20,6 +21,8 @@ export const postSchema = z.object({
   authorId: z.string().min(1),
   body: z.string(),
   media: z.array(mediaSchema),
+  // Optional for posts created before video metadata shipped.
+  video: postVideoSchema.nullish(),
   likeCount: z.number().int().nonnegative(),
   likedByMe: z.boolean(),
   createdAt: z.string().datetime({ offset: true }),

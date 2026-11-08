@@ -7,6 +7,7 @@
 
 import { render, screen, waitFor } from "@testing-library/react-native";
 import React from "react";
+import { StyleSheet } from "react-native";
 
 import { ThemeProvider } from "../../theme/theme-provider";
 import { SharedVideoView } from "../video-view";
@@ -71,5 +72,28 @@ describe("SharedVideoView", () => {
       <SharedVideoView uri="https://example.com/a.mp4" shouldPlay testID="vid" />,
     );
     expect(screen.getByText("Video unavailable")).toBeTruthy();
+  });
+
+  it("defaults to 16:9 for legacy posts", async () => {
+    await renderWithTheme(
+      <SharedVideoView uri="https://example.com/a.mp4" shouldPlay testID="vid" />,
+    );
+
+    const style = StyleSheet.flatten(screen.getByTestId("vid").props.style);
+    expect(style.aspectRatio).toBeCloseTo(16 / 9);
+  });
+
+  it("uses the supplied 9:16 aspect ratio", async () => {
+    await renderWithTheme(
+      <SharedVideoView
+        uri="https://example.com/a.mp4"
+        shouldPlay
+        aspectRatio={1080 / 1920}
+        testID="vid"
+      />,
+    );
+
+    const style = StyleSheet.flatten(screen.getByTestId("vid").props.style);
+    expect(style.aspectRatio).toBeCloseTo(1080 / 1920);
   });
 });

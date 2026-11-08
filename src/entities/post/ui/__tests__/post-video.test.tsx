@@ -13,13 +13,28 @@ import { View } from "react-native";
 import { ThemeProvider } from "../../../../shared/ui/theme/theme-provider";
 import { PostVideo } from "../post-video";
 
-const mockSharedProps: { shouldPlay?: boolean; muted?: boolean }[] = [];
+const mockSharedProps: {
+  shouldPlay?: boolean;
+  muted?: boolean;
+  aspectRatio?: number;
+  posterUrl?: string | null;
+}[] = [];
 
 jest.mock("@/shared/ui/video/video-view", () => {
   const RN = jest.requireActual("react-native");
   return {
-    SharedVideoView: (props: { shouldPlay: boolean; muted: boolean }) => {
-      mockSharedProps.push({ shouldPlay: props.shouldPlay, muted: props.muted });
+    SharedVideoView: (props: {
+      shouldPlay: boolean;
+      muted: boolean;
+      aspectRatio?: number;
+      posterUrl?: string | null;
+    }) => {
+      mockSharedProps.push({
+        shouldPlay: props.shouldPlay,
+        muted: props.muted,
+        aspectRatio: props.aspectRatio,
+        posterUrl: props.posterUrl,
+      });
       return <RN.View testID="stub-shared-video" />;
     },
   };
@@ -51,6 +66,34 @@ describe("PostVideo", () => {
       <PostVideo postId="feed-p-5" mediaUrl="https://example.com/a.mp4" isActive={false} />,
     );
     expect(mockSharedProps.at(-1)).toMatchObject({ shouldPlay: false });
+  });
+
+  it("forwards 9:16 metadata and the poster", async () => {
+    await renderWithTheme(
+      <PostVideo
+        postId="feed-p-5"
+        mediaUrl="https://example.com/a.mp4"
+        isActive
+        aspectRatio={1080 / 1920}
+        posterUrl="https://example.com/poster.jpg"
+      />,
+    );
+
+    expect(mockSharedProps.at(-1)).toMatchObject({
+      aspectRatio: 1080 / 1920,
+      posterUrl: "https://example.com/poster.jpg",
+    });
+  });
+
+  it("leaves aspect ratio and poster unset for legacy posts", async () => {
+    await renderWithTheme(
+      <PostVideo postId="feed-legacy" mediaUrl="https://example.com/a.mp4" isActive />,
+    );
+
+    expect(mockSharedProps.at(-1)).toMatchObject({
+      aspectRatio: undefined,
+      posterUrl: undefined,
+    });
   });
 
   it("manual toggle pauses and mute unmutes, updating a11y labels", async () => {

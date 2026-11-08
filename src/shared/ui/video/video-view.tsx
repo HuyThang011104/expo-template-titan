@@ -20,6 +20,8 @@ export type SharedVideoViewProps = {
   shouldPlay: boolean;
   muted?: boolean;
   posterUrl?: string | null;
+  /** Default 16:9 keeps legacy posts unchanged; new videos pass w/h. */
+  aspectRatio?: number;
   /** Feed cards render full-bleed with no radius. */
   rounded?: boolean;
   testID?: string;
@@ -30,6 +32,7 @@ export function SharedVideoView({
   shouldPlay,
   muted = true,
   posterUrl,
+  aspectRatio = 16 / 9,
   rounded = true,
   testID,
 }: SharedVideoViewProps) {
@@ -67,6 +70,7 @@ export function SharedVideoView({
           {
             backgroundColor: theme.color.backgroundElement,
             borderRadius: rounded ? theme.radius.md : 0,
+            aspectRatio,
           },
         ]}
         accessibilityLabel="Video unavailable"
@@ -86,6 +90,7 @@ export function SharedVideoView({
         {
           backgroundColor: theme.color.backgroundElement,
           borderRadius: rounded ? theme.radius.md : 0,
+          aspectRatio,
         },
       ]}
     >
@@ -121,7 +126,6 @@ export function SharedVideoView({
 const styles = StyleSheet.create({
   frame: {
     width: "100%",
-    aspectRatio: 16 / 9,
     overflow: "hidden",
   },
   video: {

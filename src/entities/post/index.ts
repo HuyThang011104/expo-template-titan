@@ -7,6 +7,8 @@
  */
 
 export type { FeedWireItem, Post, PostId, PostMedia, PostMediaKind } from "./model";
+// Aliased: the `PostVideo` UI component already owns the plain export name.
+export type { PostVideo as PostVideoMeta } from "./video";
 export {
   createPostRemote,
   deletePostRemote,

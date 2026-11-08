@@ -106,6 +106,15 @@ const mockSocialLinksByUser: Record<string, MockSocialLinkWire[]> = {
   ],
 };
 
+/** Optional video metadata mirrored from the client Post model (VC1.7). */
+type MockPostVideo = {
+  durationMs: number;
+  width: number;
+  height: number;
+  thumbnailUrl: string;
+  hasAudio: boolean;
+};
+
 /** Mirrors the post fixtures (kept in sync by hand; boundary forbids importing). */
 const mockPosts = [
   {
@@ -265,6 +274,7 @@ type SavedWirePost = {
   authorId: string;
   body: string;
   media: { kind: "image" | "video"; url: string }[];
+  video?: MockPostVideo | null;
   likeCount: number;
   likedByMe: boolean;
   createdAt: string;
@@ -275,6 +285,7 @@ function toSavedWirePost(post: {
   authorId: string;
   body: string;
   media: { kind: string; url: string }[];
+  video?: MockPostVideo | null;
   likeCount: number;
   likedByMe: boolean;
   createdAt: string;
@@ -436,6 +447,7 @@ type FeedMockPost = {
   authorId: string;
   body: string;
   media: { kind: "image" | "video"; url: string }[];
+  video?: MockPostVideo | null;
   likeCount: number;
   likedByMe: boolean;
   createdAt: string;
@@ -1560,6 +1572,31 @@ function buildFeedPosts(): FeedMockPost[] {
       27: "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerEscapes.mp4",
     };
     const videoUrl = videoUrlByIndex[i];
+    // VC1.7: the same three test mp4s also carry 9:16 metadata + poster.
+    const videoMetaByIndex: Record<number, MockPostVideo> = {
+      5: {
+        durationMs: 30_000,
+        width: 1080,
+        height: 1920,
+        thumbnailUrl: "https://picsum.photos/seed/feed-p-5-poster/540/960",
+        hasAudio: true,
+      },
+      14: {
+        durationMs: 15_000,
+        width: 1080,
+        height: 1920,
+        thumbnailUrl: "https://picsum.photos/seed/feed-p-14-poster/540/960",
+        hasAudio: true,
+      },
+      27: {
+        durationMs: 20_000,
+        width: 1080,
+        height: 1920,
+        thumbnailUrl: "https://picsum.photos/seed/feed-p-27-poster/540/960",
+        hasAudio: true,
+      },
+    };
+    const video = videoUrl ? (videoMetaByIndex[i] ?? null) : null;
     // G1.5 seeds: one hashtag post, one mention post, one link post
     // (deterministic ids for deep taps + e2e).
     // G2.2: extra hashtag seeds so trending has deterministic counts
@@ -1590,6 +1627,7 @@ function buildFeedPosts(): FeedMockPost[] {
         : videoUrl
           ? [{ kind: "video", url: videoUrl }]
           : [{ kind: "image", url: `https://picsum.photos/seed/feed-p-${i}/800/600` }],
+      video,
       likeCount: (i * 37) % 500,
       likedByMe: i % 5 === 0,
       createdAt: new Date(baseTime - i * 3_600_000).toISOString(),
@@ -1804,12 +1842,23 @@ function mockCreatePostResponse(bodyText: string | null): Response {
       }
     );
   });
+  const firstVideo = media.find((item) => item.kind === "video");
+  const video: MockPostVideo | null = firstVideo
+    ? {
+        durationMs: 15_000,
+        width: 1080,
+        height: 1920,
+        thumbnailUrl: `https://picsum.photos/seed/new-video-${Date.now()}/540/960`,
+        hasAudio: true,
+      }
+    : null;
   return jsonResponse(
     {
       id: `feed-p-new-${Date.now().toString(36)}`,
       authorId: mockUsers[0]?.id ?? "u-1",
       body,
       media,
+      video,
       likeCount: 0,
       likedByMe: false,
       createdAt: new Date().toISOString(),

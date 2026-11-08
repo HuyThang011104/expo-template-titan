@@ -21,6 +21,9 @@ export type PostVideoProps = {
   isActive?: boolean;
   /** Feed cards render full-bleed with no radius. */
   rounded?: boolean;
+  /** New video posts pass `width / height`; old posts keep 16:9. */
+  aspectRatio?: number;
+  posterUrl?: string | null;
   testID?: string;
 };
 
@@ -29,6 +32,8 @@ export function PostVideo({
   mediaUrl,
   isActive = true,
   rounded = true,
+  aspectRatio,
+  posterUrl,
   testID,
 }: PostVideoProps) {
   const theme = useTheme();
@@ -48,7 +53,14 @@ export function PostVideo({
 
   return (
     <View testID={testID ?? `post-video-${postId}`} style={styles.wrap}>
-      <SharedVideoView uri={mediaUrl} shouldPlay={shouldPlay} muted={muted} rounded={rounded} />
+      <SharedVideoView
+        uri={mediaUrl}
+        shouldPlay={shouldPlay}
+        muted={muted}
+        rounded={rounded}
+        aspectRatio={aspectRatio}
+        posterUrl={posterUrl}
+      />
       <View style={styles.overlay} pointerEvents="box-none">
         <PressableScale
           testID={`video-toggle-${postId}`}

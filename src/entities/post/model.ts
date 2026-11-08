@@ -5,6 +5,8 @@
  * string and the wire `author` duplicates the User shape.
  */
 
+import type { PostVideo } from "./video";
+
 export type PostId = string;
 
 export type PostMediaKind = "image" | "video";
@@ -20,6 +22,8 @@ export type Post = {
   authorId: string;
   body: string;
   media: PostMedia[];
+  /** Optional metadata for single-video posts; old posts omit it. */
+  video?: PostVideo | null;
   likeCount: number;
   likedByMe: boolean;
   /** ISO datetime string. */
