@@ -1,0 +1,55 @@
+/**
+ * Typed errors for video composer persistence and media operations.
+ * Callers branch on `code`; messages are safe to show as banners.
+ */
+
+export type VideoComposerErrorCode =
+  | "DRAFT_NOT_FOUND"
+  | "DRAFT_INVALID"
+  | "DRAFT_VERSION_UNSUPPORTED"
+  | "DRAFT_LIMIT_REACHED"
+  | "DRAFT_TOO_LARGE"
+  | "DRAFT_SAVE_FAILED";
+
+const DEFAULT_MESSAGES: Record<VideoComposerErrorCode, string> = {
+  DRAFT_NOT_FOUND: "Draft not found",
+  DRAFT_INVALID: "Draft data is invalid",
+  DRAFT_VERSION_UNSUPPORTED: "This draft needs a newer app version",
+  DRAFT_LIMIT_REACHED: "You can keep up to 20 video drafts",
+  DRAFT_TOO_LARGE: "Draft data is too large to save",
+  DRAFT_SAVE_FAILED: "Couldn't save draft",
+};
+
+export class VideoComposerError extends Error {
+  readonly code: VideoComposerErrorCode;
+
+  constructor(code: VideoComposerErrorCode, message?: string) {
+    super(message ?? DEFAULT_MESSAGES[code]);
+    this.name = "VideoComposerError";
+    this.code = code;
+  }
+}
+
+export function isVideoComposerError(
+  error: unknown,
+): error is VideoComposerError {
+  return error instanceof VideoComposerError;
+}
+
+/**
+ * Normalize an unknown failure into a typed error. A typed error always wins
+ * so callers keep codes such as `DRAFT_VERSION_UNSUPPORTED`.
+ */
+export function asVideoComposerError(
+  error: unknown,
+  fallbackCode: VideoComposerErrorCode,
+  fallbackMessage?: string,
+): VideoComposerError {
+  if (isVideoComposerError(error)) return error;
+  if (fallbackMessage) return new VideoComposerError(fallbackCode, fallbackMessage);
+  const message =
+    error instanceof Error && error.message.length > 0
+      ? error.message
+      : DEFAULT_MESSAGES[fallbackCode];
+  return new VideoComposerError(fallbackCode, message);
+}
