@@ -1,18 +1,42 @@
 /**
- * Lazy-loaded video composer runtime (VC1.1 placeholder).
+ * Lazy-loaded video composer runtime (VC1.4).
  *
- * This module is the future home of engine imports. It stays engine-free until
- * VC1.4 wires capture, so opening `/video-composer` on a rebuilt client is safe
- * even while the feature is still landing.
+ * Capture is the first real stage: camera recording or library selection,
+ * copy into the draft folder, metadata read from the copied file, validation,
+ * then draft + index creation. Trim UI lands in VC1.5; until then a saved clip
+ * shows a "Clip ready" placeholder that resumes from `draftId`.
  */
 
+import { useCameraPermissions, useMicrophonePermissions } from "expo-camera";
+import { Directory, File, Paths } from "expo-file-system";
 import { router } from "expo-router";
-import { StyleSheet, View } from "react-native";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Linking, StyleSheet, View } from "react-native";
 
+import { useMe } from "@/entities/user";
+import type { PermissionResponse } from "expo";
 import { t } from "@/shared/i18n";
-import { Button, Screen, Text, useTheme } from "@/shared/ui";
+import { getLocalVideoMetadata, pickFromLibrary } from "@/shared/media";
+import { Button, Screen, Spinner, Text, useTheme } from "@/shared/ui";
 
-import type { VideoComposerParams } from "../types";
+import {
+  CaptureStep,
+  type CapturePermission,
+} from "../components/capture-step";
+import { useVideoDraft } from "../hooks/use-video-draft";
+import { VIDEO_LIMITS } from "../lib/limits";
+import {
+  buildUserKey,
+  createDraftId,
+  draftPaths,
+  sourceExtension,
+} from "../lib/paths";
+import { validateSource } from "../lib/validate-source";
+import type {
+  VideoComposerParams,
+  VideoDraft,
+  VideoDraftSource,
+} from "../types";
 
 type VideoComposerRuntimeProps = {
   params: VideoComposerParams;
@@ -26,26 +50,308 @@ function dismissComposer(): void {
   router.replace("/");
 }
 
+function toCapturePermission(
+  response: PermissionResponse | null,
+): CapturePermission {
+  if (!response) return "loading";
+  if (response.granted) return "granted";
+  return response.canAskAgain ? "denied" : "blocked";
+}
+
+function mimeForSource(uri: string, fallback?: string): string {
+  if (fallback?.startsWith("video/")) return fallback;
+  switch (sourceExtension(uri)) {
+    case "mov":
+      return "video/quicktime";
+    case "m4v":
+      return "video/x-m4v";
+    case "3gp":
+      return "video/3gpp";
+    case "webm":
+      return "video/webm";
+    default:
+      return "video/mp4";
+  }
+}
+
+function formatDuration(ms: number): string {
+  const totalSeconds = Math.max(0, Math.floor(ms / 1000));
+  return `${String(Math.floor(totalSeconds / 60)).padStart(2, "0")}:${String(
+    totalSeconds % 60,
+  ).padStart(2, "0")}`;
+}
+
 export default function VideoComposerRuntime({
   params,
 }: VideoComposerRuntimeProps) {
+  const me = useMe();
+
+  if (!me.data) {
+    return (
+      <Screen header={false}>
+        <View style={styles.center}>
+          <Spinner />
+          <Text variant="body" color="textSecondary">
+            {t("common.loading")}
+          </Text>
+        </View>
+      </Screen>
+    );
+  }
+
+  return <VideoComposerRuntimeInner params={params} userId={me.data.id} />;
+}
+
+function VideoComposerRuntimeInner({
+  params,
+  userId,
+}: VideoComposerRuntimeProps & { userId: string }) {
   const theme = useTheme();
+  const [cameraPermission, requestCameraPermission] = useCameraPermissions();
+  const [microphonePermission, requestMicrophonePermission] =
+    useMicrophonePermissions();
+  const { draft, loading, error, saveError, create, flush } = useVideoDraft({
+    userId,
+    draftId: params.draftId,
+  });
+  const [busy, setBusy] = useState(false);
+  const [ingestError, setIngestError] = useState<string | null>(null);
+  const libraryOpenedRef = useRef(false);
+
+  const handleClose = useCallback(() => {
+    void flush();
+    dismissComposer();
+  }, [flush]);
+
+  const ingestSource = useCallback(
+    async (uri: string, mimeType: string): Promise<void> => {
+      setIngestError(null);
+      setBusy(true);
+
+      const draftId = createDraftId();
+      const paths = draftPaths(
+        Paths.document.uri,
+        buildUserKey(userId),
+        draftId,
+      );
+      const extension = sourceExtension(uri);
+      const destination = paths.source(extension);
+      const removeDirectory = (): void => {
+        try {
+          const directory = new Directory(paths.directory);
+          if (directory.exists) directory.delete();
+        } catch {
+          // Best effort; cleanup also removes unreferenced folders later.
+        }
+      };
+      let validated = false;
+
+      try {
+        const directory = new Directory(paths.directory);
+        directory.create({ intermediates: true, idempotent: true });
+        await new File(uri).copy(new File(destination), { overwrite: true });
+
+        // Metadata is read from the copied file, never from the picker.
+        const metadata = await getLocalVideoMetadata({
+          uri: destination,
+          width: 0,
+          height: 0,
+          kind: "video",
+          mimeType,
+          duration: 0,
+        });
+        const validation = validateSource(metadata);
+        if (!validation.ok) {
+          removeDirectory();
+          setIngestError(validation.message);
+          return;
+        }
+        validated = true;
+
+        const source: VideoDraftSource = {
+          path: destination,
+          mimeType,
+          width: metadata.width,
+          height: metadata.height,
+          durationMs: metadata.durationMs,
+          fileSize: metadata.fileSize ?? 0,
+          rotationDegrees: metadata.rotationDegrees,
+          codec: metadata.codec,
+          bitDepth: metadata.bitDepth,
+          isHdr: metadata.isHdr,
+          hasAudio: metadata.hasAudio,
+        };
+
+        await create({
+          id: draftId,
+          source,
+          trim: {
+            startMs: 0,
+            endMs: Math.min(
+              metadata.durationMs,
+              VIDEO_LIMITS.maxTrimDurationMs,
+            ),
+          },
+        });
+      } catch (failure) {
+        // Before validation the folder only holds our unindexed copy. After
+        // validation a partial create may have indexed it, so leave it for
+        // resume/cleanup instead of deleting a possibly referenced draft.
+        if (!validated) removeDirectory();
+        setIngestError(
+          failure instanceof Error
+            ? failure.message
+            : t("videoCapture.recordingError"),
+        );
+      } finally {
+        setBusy(false);
+      }
+    },
+    [create, userId],
+  );
+
+  const handleRecorded = useCallback(
+    (uri: string) => ingestSource(uri, mimeForSource(uri)),
+    [ingestSource],
+  );
+
+  const handleChooseFromLibrary = useCallback(async (): Promise<void> => {
+    const [picked] = await pickFromLibrary("videos", {
+      allowsMultiple: false,
+      quality: 1,
+      videoMaxDuration: VIDEO_LIMITS.maxSourceDurationMs / 1000,
+      allowsEditing: false,
+    });
+    if (!picked) return;
+    await ingestSource(picked.uri, mimeForSource(picked.uri, picked.mimeType));
+  }, [ingestSource]);
+
+  // `mode=library` opens the picker once on entry. Defer the call so the
+  // effect stays free of synchronous state updates.
+  useEffect(() => {
+    if (libraryOpenedRef.current) return;
+    if (params.draftId !== undefined) return;
+    if (params.mode !== "library") return;
+    libraryOpenedRef.current = true;
+    const timer = setTimeout(() => {
+      void handleChooseFromLibrary();
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [handleChooseFromLibrary, params.draftId, params.mode]);
+
+  if (loading) {
+    return (
+      <Screen header={false}>
+        <View style={styles.center}>
+          <Spinner />
+          <Text variant="body" color="textSecondary">
+            {t("common.loading")}
+          </Text>
+        </View>
+      </Screen>
+    );
+  }
+
+  if (error) {
+    return (
+      <Screen header={false} testID="video-composer-draft-error">
+        <View style={[styles.center, { gap: theme.space[3] }]}>
+          <Text variant="title">{t("videoComposer.draftErrorTitle")}</Text>
+          <Text variant="body" color="textSecondary">
+            {error.message}
+          </Text>
+          <Button
+            title={t("videoComposer.close")}
+            onPress={handleClose}
+            testID="video-composer-runtime-close"
+          />
+        </View>
+      </Screen>
+    );
+  }
+
+  if (draft) {
+    return (
+      <DraftReady
+        draft={draft}
+        saveErrorMessage={saveError?.message ?? null}
+        onClose={handleClose}
+      />
+    );
+  }
 
   return (
-    <Screen header={false} testID="video-composer-runtime">
-      <View style={[styles.content, { gap: theme.space[3] }]}>
-        <Text variant="title">{t("videoComposer.placeholderTitle")}</Text>
+    <View style={styles.root}>
+      <CaptureStep
+        cameraPermission={toCapturePermission(cameraPermission)}
+        microphoneGranted={microphonePermission?.granted ?? false}
+        onRequestCamera={() => {
+          void requestCameraPermission();
+        }}
+        onRequestMicrophone={() => {
+          void requestMicrophonePermission();
+        }}
+        onOpenSettings={() => {
+          void Linking.openSettings();
+        }}
+        onChooseFromLibrary={() => {
+          void handleChooseFromLibrary();
+        }}
+        onRecorded={handleRecorded}
+        onClose={handleClose}
+        onError={setIngestError}
+        busy={busy}
+      />
+      {ingestError ? (
+        <View
+          style={[
+            styles.banner,
+            {
+              backgroundColor: theme.color.dangerSoft,
+              borderRadius: theme.radius.md,
+            },
+          ]}
+          testID="video-capture-error"
+        >
+          <Text variant="caption" color="danger">
+            {ingestError}
+          </Text>
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+function DraftReady({
+  draft,
+  saveErrorMessage,
+  onClose,
+}: {
+  draft: VideoDraft;
+  saveErrorMessage: string | null;
+  onClose: () => void;
+}) {
+  const theme = useTheme();
+  const durationMs = draft.trim.endMs - draft.trim.startMs;
+
+  return (
+    <Screen header={false} testID="video-trim-placeholder">
+      <View style={[styles.center, { gap: theme.space[3] }]}>
+        <Text variant="title">{t("videoComposer.clipReadyTitle")}</Text>
         <Text variant="body" color="textSecondary">
-          {t("videoComposer.placeholderBody")}
+          {t("videoComposer.clipReadyBody")}
         </Text>
-        {params.draftId ? (
-          <Text variant="caption" color="textTertiary">
-            {params.draftId}
+        <Text variant="caption" color="textTertiary">
+          {`${draft.source.width}×${draft.source.height} · ${formatDuration(durationMs)}`}
+        </Text>
+        {saveErrorMessage ? (
+          <Text variant="caption" color="danger">
+            {saveErrorMessage}
           </Text>
         ) : null}
         <Button
           title={t("videoComposer.close")}
-          onPress={dismissComposer}
+          onPress={onClose}
           testID="video-composer-runtime-close"
         />
       </View>
@@ -54,9 +360,20 @@ export default function VideoComposerRuntime({
 }
 
 const styles = StyleSheet.create({
-  content: {
+  root: {
     flex: 1,
+  },
+  center: {
+    flex: 1,
+    alignItems: "center",
     justifyContent: "center",
     padding: 24,
+  },
+  banner: {
+    position: "absolute",
+    left: 16,
+    right: 16,
+    top: 96,
+    padding: 12,
   },
 });
