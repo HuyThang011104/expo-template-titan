@@ -39,8 +39,25 @@
     "sourcePreparing": "Preparing video…",
     "clipReadyTitle": "Clip ready",
     "clipReadyBody": "The clip is saved as a draft. Trimming arrives in the next update.",
+    "editPlaceholderTitle": "Editing next",
+    "editPlaceholderBody": "The clip is trimmed and saved. Editing arrives in the next update.",
     "draftErrorTitle": "Couldn't open draft",
     "close": "Close"
+  },
+  "videoTrim": {
+    "back": "Back",
+    "next": "Next",
+    "play": "Play",
+    "pause": "Pause",
+    "mute": "Mute",
+    "unmute": "Unmute",
+    "cover": "Cover",
+    "coverTitle": "Choose cover",
+    "loadingFrames": "Loading frames…",
+    "selectedRange": "Selected clip range",
+    "trimStart": "Trim start",
+    "trimEnd": "Trim end",
+    "playhead": "Playhead"
   },
   "videoCapture": {
     "cameraLoading": "Preparing camera…",

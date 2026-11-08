@@ -39,8 +39,25 @@
     "sourcePreparing": "Đang chuẩn bị video…",
     "clipReadyTitle": "Clip đã sẵn sàng",
     "clipReadyBody": "Clip đã được lưu thành bản nháp. Cắt đoạn sẽ có trong bản cập nhật tiếp theo.",
+    "editPlaceholderTitle": "Chỉnh sửa tiếp theo",
+    "editPlaceholderBody": "Clip đã được cắt và lưu. Chỉnh sửa sẽ có trong bản cập nhật tiếp theo.",
     "draftErrorTitle": "Không mở được bản nháp",
     "close": "Đóng"
+  },
+  "videoTrim": {
+    "back": "Quay lại",
+    "next": "Tiếp",
+    "play": "Phát",
+    "pause": "Tạm dừng",
+    "mute": "Tắt tiếng",
+    "unmute": "Bật tiếng",
+    "cover": "Ảnh bìa",
+    "coverTitle": "Chọn ảnh bìa",
+    "loadingFrames": "Đang tải khung hình…",
+    "selectedRange": "Đoạn clip đã chọn",
+    "trimStart": "Điểm bắt đầu",
+    "trimEnd": "Điểm kết thúc",
+    "playhead": "Đầu phát"
   },
   "videoCapture": {
     "cameraLoading": "Đang chuẩn bị camera…",

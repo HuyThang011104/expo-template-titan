@@ -23,6 +23,7 @@ import {
   CaptureStep,
   type CapturePermission,
 } from "../components/capture-step";
+import { TrimStep } from "../components/trim-step";
 import { useVideoDraft } from "../hooks/use-video-draft";
 import { VIDEO_LIMITS } from "../lib/limits";
 import {
@@ -110,10 +111,12 @@ function VideoComposerRuntimeInner({
   const [cameraPermission, requestCameraPermission] = useCameraPermissions();
   const [microphonePermission, requestMicrophonePermission] =
     useMicrophonePermissions();
-  const { draft, loading, error, saveError, create, flush } = useVideoDraft({
-    userId,
-    draftId: params.draftId,
-  });
+  const { draft, loading, error, saveError, create, update, changeStep, flush, discard } =
+    useVideoDraft({
+      userId,
+      draftId: params.draftId,
+    });
+  const [showCapture, setShowCapture] = useState(params.draftId === undefined);
   const [busy, setBusy] = useState(false);
   const [ingestError, setIngestError] = useState<string | null>(null);
   const libraryOpenedRef = useRef(false);
@@ -127,6 +130,22 @@ function VideoComposerRuntimeInner({
     async (uri: string, mimeType: string): Promise<void> => {
       setIngestError(null);
       setBusy(true);
+
+      // Replacing an existing draft from the capture step: drop it only once
+      // the user actually provides a new source.
+      if (draft) {
+        try {
+          await discard();
+        } catch (failure) {
+          setBusy(false);
+          setIngestError(
+            failure instanceof Error
+              ? failure.message
+              : t("videoCapture.recordingError"),
+          );
+          return;
+        }
+      }
 
       const draftId = createDraftId();
       const paths = draftPaths(
@@ -193,6 +212,7 @@ function VideoComposerRuntimeInner({
             ),
           },
         });
+        setShowCapture(false);
       } catch (failure) {
         // Before validation the folder only holds our unindexed copy. After
         // validation a partial create may have indexed it, so leave it for
@@ -207,7 +227,7 @@ function VideoComposerRuntimeInner({
         setBusy(false);
       }
     },
-    [create, userId],
+    [create, discard, draft, userId],
   );
 
   const handleRecorded = useCallback(
@@ -270,13 +290,51 @@ function VideoComposerRuntimeInner({
     );
   }
 
-  if (draft) {
+  if (draft && !showCapture) {
+    if (draft.lastStep !== "trim") {
+      return (
+        <EditPlaceholder
+          draft={draft}
+          saveErrorMessage={saveError?.message ?? null}
+          onBack={() => changeStep("trim")}
+          onClose={handleClose}
+        />
+      );
+    }
+
     return (
-      <DraftReady
-        draft={draft}
-        saveErrorMessage={saveError?.message ?? null}
-        onClose={handleClose}
-      />
+      <View style={styles.root}>
+        <TrimStep
+          source={draft.source}
+          trim={draft.trim}
+          coverTimeMs={draft.cover.timeMs}
+          onTrimChange={(trim) => {
+            update((current) => ({ ...current, trim }));
+          }}
+          onCoverChange={(timeMs) => {
+            update((current) => ({ ...current, cover: { timeMs } }));
+          }}
+          onNext={() => changeStep("edit")}
+          onBack={() => setShowCapture(true)}
+          busy={busy}
+        />
+        {saveError ? (
+          <View
+            style={[
+              styles.banner,
+              {
+                backgroundColor: theme.color.dangerSoft,
+                borderRadius: theme.radius.md,
+              },
+            ]}
+            testID="video-draft-save-error"
+          >
+            <Text variant="caption" color="danger">
+              {saveError.message}
+            </Text>
+          </View>
+        ) : null}
+      </View>
     );
   }
 
@@ -322,24 +380,28 @@ function VideoComposerRuntimeInner({
   );
 }
 
-function DraftReady({
+function EditPlaceholder({
   draft,
   saveErrorMessage,
+  onBack,
   onClose,
 }: {
   draft: VideoDraft;
   saveErrorMessage: string | null;
+  onBack: () => void;
   onClose: () => void;
 }) {
   const theme = useTheme();
   const durationMs = draft.trim.endMs - draft.trim.startMs;
 
   return (
-    <Screen header={false} testID="video-trim-placeholder">
+    <Screen header={false} testID="video-edit-placeholder">
       <View style={[styles.center, { gap: theme.space[3] }]}>
-        <Text variant="title">{t("videoComposer.clipReadyTitle")}</Text>
+        <Text variant="title">
+          {t("videoComposer.editPlaceholderTitle")}
+        </Text>
         <Text variant="body" color="textSecondary">
-          {t("videoComposer.clipReadyBody")}
+          {t("videoComposer.editPlaceholderBody")}
         </Text>
         <Text variant="caption" color="textTertiary">
           {`${draft.source.width}×${draft.source.height} · ${formatDuration(durationMs)}`}
@@ -349,6 +411,12 @@ function DraftReady({
             {saveErrorMessage}
           </Text>
         ) : null}
+        <Button
+          title={t("videoTrim.back")}
+          variant="secondary"
+          onPress={onBack}
+          testID="video-edit-back"
+        />
         <Button
           title={t("videoComposer.close")}
           onPress={onClose}

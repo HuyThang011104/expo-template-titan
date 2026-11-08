@@ -39,8 +39,25 @@
     "sourcePreparing": "Preparando video…",
     "clipReadyTitle": "Clip listo",
     "clipReadyBody": "El clip se guardó como borrador. El recorte llegará en la próxima actualización.",
+    "editPlaceholderTitle": "Edición a continuación",
+    "editPlaceholderBody": "El clip está recortado y guardado. La edición llegará en la próxima actualización.",
     "draftErrorTitle": "No se pudo abrir el borrador",
     "close": "Cerrar"
+  },
+  "videoTrim": {
+    "back": "Atrás",
+    "next": "Siguiente",
+    "play": "Reproducir",
+    "pause": "Pausar",
+    "mute": "Silenciar",
+    "unmute": "Activar sonido",
+    "cover": "Portada",
+    "coverTitle": "Elegir portada",
+    "loadingFrames": "Cargando fotogramas…",
+    "selectedRange": "Rango de clip seleccionado",
+    "trimStart": "Inicio del recorte",
+    "trimEnd": "Fin del recorte",
+    "playhead": "Cabeza de reproducción"
   },
   "videoCapture": {
     "cameraLoading": "Preparando la cámara…",
