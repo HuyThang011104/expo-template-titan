@@ -27,5 +27,15 @@
   "feed": {
     "title": "Trang chủ",
     "empty": "Chưa có bài viết"
+  },
+  "videoComposer": {
+    "unavailableTitle": "Cập nhật ứng dụng",
+    "unavailableBody": "Công cụ video cần bản dựng ứng dụng mới hơn. Hãy cập nhật hoặc build lại ứng dụng rồi thử lại.",
+    "runtimeErrorTitle": "Trình dựng video không khởi động được",
+    "runtimeErrorBody": "Hãy build lại hoặc cập nhật ứng dụng rồi thử lại.",
+    "loading": "Đang chuẩn bị trình dựng video…",
+    "placeholderTitle": "Trình dựng video",
+    "placeholderBody": "Quay và chỉnh sửa sẽ có trong bản cập nhật tiếp theo.",
+    "close": "Đóng"
   }
 }

@@ -27,5 +27,15 @@
   "feed": {
     "title": "Home",
     "empty": "No posts yet"
+  },
+  "videoComposer": {
+    "unavailableTitle": "Update the app",
+    "unavailableBody": "Video tools need a newer app build. Update or rebuild the app, then try again.",
+    "runtimeErrorTitle": "Video editor couldn't start",
+    "runtimeErrorBody": "Rebuild or update the app, then try again.",
+    "loading": "Preparing video editor…",
+    "placeholderTitle": "Video composer",
+    "placeholderBody": "Capture and editing will be available in the next update.",
+    "close": "Close"
   }
 }

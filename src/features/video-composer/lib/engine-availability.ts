@@ -10,17 +10,38 @@
 import { requireOptionalNativeModule } from "expo";
 import { Platform, TurboModuleRegistry } from "react-native";
 
+export type VideoEngineUnavailableReason =
+  | "web"
+  | "engine_missing"
+  | "thumbnail_missing";
+
+export type VideoEngineAvailability =
+  | { available: true }
+  | { available: false; reason: VideoEngineUnavailableReason };
+
 type MediaPipelineProbe = {
   generateThumbnail?: unknown;
 };
 
-export function isVideoEngineAvailable(): boolean {
-  if (Platform.OS === "web") return false;
+export function getVideoEngineAvailability(): VideoEngineAvailability {
+  if (Platform.OS === "web") {
+    return { available: false, reason: "web" };
+  }
 
   const engine = TurboModuleRegistry.get("ReactNativeSkiaVideo");
-  if (engine == null) return false;
+  if (engine == null) {
+    return { available: false, reason: "engine_missing" };
+  }
 
   const mediaPipeline =
     requireOptionalNativeModule<MediaPipelineProbe>("MediaPipeline");
-  return typeof mediaPipeline?.generateThumbnail === "function";
+  if (typeof mediaPipeline?.generateThumbnail !== "function") {
+    return { available: false, reason: "thumbnail_missing" };
+  }
+
+  return { available: true };
+}
+
+export function isVideoEngineAvailable(): boolean {
+  return getVideoEngineAvailability().available;
 }

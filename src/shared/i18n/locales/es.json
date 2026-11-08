@@ -27,5 +27,15 @@
   "feed": {
     "title": "Inicio",
     "empty": "Aún no hay publicaciones"
+  },
+  "videoComposer": {
+    "unavailableTitle": "Actualiza la app",
+    "unavailableBody": "Las herramientas de video necesitan una versión más reciente. Actualiza o recompila la app y vuelve a intentarlo.",
+    "runtimeErrorTitle": "El editor de video no pudo iniciarse",
+    "runtimeErrorBody": "Recompila o actualiza la app y vuelve a intentarlo.",
+    "loading": "Preparando el editor de video…",
+    "placeholderTitle": "Editor de video",
+    "placeholderBody": "La captura y la edición llegarán en la próxima actualización.",
+    "close": "Cerrar"
   }
 }
