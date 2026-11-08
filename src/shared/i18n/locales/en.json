@@ -59,6 +59,29 @@
     "trimEnd": "Trim end",
     "playhead": "Playhead"
   },
+  "videoExport": {
+    "title": "Export video",
+    "body": "Create a 1080×1920 MP4 and a cover image.",
+    "exporting": "Exporting…",
+    "exportingBody": "Keep this screen open while the video exports.",
+    "readyTitle": "Export ready",
+    "readyBody": "The video and cover are saved with this draft.",
+    "export": "Export",
+    "reExport": "Export again",
+    "cancel": "Cancel export",
+    "progressLabel": "Export progress",
+    "errors": {
+      "STORAGE_LOW": "Not enough free storage to export.",
+      "EXPORT_BUSY": "An export is already running.",
+      "EXPORT_CANCELLED": "Export cancelled.",
+      "EXPORT_INTERRUPTED": "Export stopped. Continue when you return.",
+      "EXPORT_FAILED": "Couldn't export the video. Try again.",
+      "EXPORT_MEMORY": "Not enough memory to finish the export.",
+      "EXPORT_TOO_LARGE": "The exported video is too large.",
+      "COVER_FAILED": "Couldn't create the cover image.",
+      "DRAFT_SAVE_FAILED": "Couldn't save the export with this draft."
+    }
+  },
   "videoCapture": {
     "cameraLoading": "Preparing camera…",
     "cameraDeniedTitle": "Camera access needed",

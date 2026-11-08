@@ -1215,7 +1215,7 @@ Quay 60s; 4K ngang trim 37s fit cover/contain; text tiếng Việt + emoji + sti
 
 | # | Ngày | Quyết định | Lý do |
 |---|---|---|---|
-| — | — | *Chưa có* | — |
+| 1 | 2026-11-09 | VC1.6 transport gọi `buildComposition` với `SILENT_AUDIO` (video item `audio: false`, không music/voice). `buildComposition` vẫn hỗ trợ original/music/voice theo §10.1; VC3.3 bật audio sau gate. | Phase 1 là "export silent" (§18 rollout / bảng PR); tránh ship audio chưa qualify. |
 
 Khi code buộc khác spec:
 1. Ghi vào bảng này.

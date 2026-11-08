@@ -59,6 +59,29 @@
     "trimEnd": "Điểm kết thúc",
     "playhead": "Đầu phát"
   },
+  "videoExport": {
+    "title": "Xuất video",
+    "body": "Tạo MP4 1080×1920 và ảnh bìa.",
+    "exporting": "Đang xuất…",
+    "exportingBody": "Giữ màn hình này mở trong khi video đang xuất.",
+    "readyTitle": "Đã xuất xong",
+    "readyBody": "Video và ảnh bìa đã được lưu cùng bản nháp.",
+    "export": "Xuất",
+    "reExport": "Xuất lại",
+    "cancel": "Hủy xuất",
+    "progressLabel": "Tiến độ xuất",
+    "errors": {
+      "STORAGE_LOW": "Không đủ dung lượng trống để xuất.",
+      "EXPORT_BUSY": "Đang có một lần xuất khác chạy.",
+      "EXPORT_CANCELLED": "Đã hủy xuất.",
+      "EXPORT_INTERRUPTED": "Đã dừng xuất. Tiếp tục khi bạn quay lại.",
+      "EXPORT_FAILED": "Không xuất được video. Hãy thử lại.",
+      "EXPORT_MEMORY": "Không đủ bộ nhớ để hoàn tất xuất.",
+      "EXPORT_TOO_LARGE": "Video xuất ra quá lớn.",
+      "COVER_FAILED": "Không tạo được ảnh bìa.",
+      "DRAFT_SAVE_FAILED": "Không lưu được bản xuất cùng bản nháp."
+    }
+  },
   "videoCapture": {
     "cameraLoading": "Đang chuẩn bị camera…",
     "cameraDeniedTitle": "Cần quyền truy cập camera",

@@ -13,6 +13,7 @@ import { Directory, File } from "expo-file-system";
 
 import type {
   VideoDraft,
+  VideoDraftExport,
   VideoDraftIndexEntry,
   VideoExportStatus,
 } from "../types";
@@ -77,6 +78,15 @@ export type VideoDraftStore = {
   openDraft(userId: string, draftId: string): Promise<VideoDraftLoadResult>;
   createDraft(input: CreateVideoDraftInput): Promise<VideoDraft>;
   saveDraft(draft: VideoDraft): Promise<VideoDraft>;
+  /**
+   * Persist export metadata without bumping `updatedAt`. A fresh export must
+   * stay `ready`; only a later user edit makes it `stale`.
+   */
+  saveExport(
+    userId: string,
+    draftId: string,
+    nextExport: VideoDraftExport | null,
+  ): Promise<VideoDraft>;
   deleteDraft(userId: string, draftId: string): Promise<void>;
 };
 
@@ -292,6 +302,23 @@ export function createVideoDraftStore(
           entry,
           ...index.filter((item) => item.id !== validated.id),
         ]),
+      );
+      return validated;
+    },
+
+    async saveExport(userId, draftId, nextExport) {
+      assertDraftId(draftId);
+      const draft = await loadDraft(userId, draftId);
+      const validated = validateVideoDraft({ ...draft, export: nextExport });
+      const paths = pathsFor(userId, draftId);
+      await fs.ensureDirectory(paths.directory);
+      await writeDraftJson(validated, paths);
+
+      const index = await readIndex(userId);
+      const entry = await toIndexEntry(validated, paths);
+      await writeIndex(
+        userId,
+        sortIndex([entry, ...index.filter((item) => item.id !== validated.id)]),
       );
       return validated;
     },

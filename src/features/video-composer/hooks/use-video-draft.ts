@@ -27,7 +27,7 @@ import {
   asVideoComposerError,
   type VideoComposerError,
 } from "../lib/errors";
-import type { VideoDraft, VideoDraftLastStep } from "../types";
+import type { VideoDraft, VideoDraftExport, VideoDraftLastStep } from "../types";
 
 const SAVE_DEBOUNCE_MS = 400;
 
@@ -64,6 +64,7 @@ export type UseVideoDraftResult = {
   create: (input: CreateVideoDraftStateInput) => Promise<VideoDraft>;
   update: (updater: (draft: VideoDraft) => VideoDraft) => void;
   changeStep: (step: VideoDraftLastStep) => void;
+  saveExport: (nextExport: VideoDraftExport | null) => Promise<VideoDraft | null>;
   flush: () => Promise<void>;
   discard: () => Promise<void>;
   clearSaveError: () => void;
@@ -223,6 +224,29 @@ export function useVideoDraft({
     [flush],
   );
 
+  const saveExport = useCallback(
+    async (nextExport: VideoDraftExport | null): Promise<VideoDraft | null> => {
+      const current = draftRef.current;
+      if (!current) return null;
+      try {
+        const saved = await storeRef.saveExport(
+          userId,
+          current.id,
+          nextExport,
+        );
+        draftRef.current = saved;
+        setDraftState(saved);
+        setSaveError(null);
+        return saved;
+      } catch (saveFailure) {
+        const typed = asVideoComposerError(saveFailure, "DRAFT_SAVE_FAILED");
+        if (mountedRef.current) setSaveError(typed);
+        throw typed;
+      }
+    },
+    [storeRef, userId],
+  );
+
   const discard = useCallback(async (): Promise<void> => {
     if (timerRef.current) {
       clearTimeout(timerRef.current);
@@ -270,6 +294,7 @@ export function useVideoDraft({
     create,
     update,
     changeStep,
+    saveExport,
     flush,
     discard,
     clearSaveError,

@@ -1,16 +1,18 @@
 /**
- * Lazy-loaded video composer runtime (VC1.4).
+ * Lazy-loaded video composer runtime (VC1.4–VC1.6).
  *
- * Capture is the first real stage: camera recording or library selection,
- * copy into the draft folder, metadata read from the copied file, validation,
- * then draft + index creation. Trim UI lands in VC1.5; until then a saved clip
- * shows a "Clip ready" placeholder that resumes from `draftId`.
+ * Capture: camera recording or library selection, copy into the draft folder,
+ * metadata read from the copied file, validation, then draft + index creation.
+ * Trim: VC1.5. After trim, VC1.6 exports a silent 1080×1920 MP4 plus a cover
+ * generated from that MP4. The real edit stage replaces the export panel in
+ * VC2.2.
  */
 
 import { useCameraPermissions, useMicrophonePermissions } from "expo-camera";
+import * as Device from "expo-device";
 import { Directory, File, Paths } from "expo-file-system";
 import { router } from "expo-router";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Linking, StyleSheet, View } from "react-native";
 
 import { useMe } from "@/entities/user";
@@ -24,7 +26,9 @@ import {
   type CapturePermission,
 } from "../components/capture-step";
 import { TrimStep } from "../components/trim-step";
+import { useExport } from "../hooks/use-export";
 import { useVideoDraft } from "../hooks/use-video-draft";
+import type { VideoComposerError } from "../lib/errors";
 import { VIDEO_LIMITS } from "../lib/limits";
 import {
   buildUserKey,
@@ -36,6 +40,7 @@ import { validateSource } from "../lib/validate-source";
 import type {
   VideoComposerParams,
   VideoDraft,
+  VideoDraftExport,
   VideoDraftSource,
 } from "../types";
 
@@ -111,11 +116,21 @@ function VideoComposerRuntimeInner({
   const [cameraPermission, requestCameraPermission] = useCameraPermissions();
   const [microphonePermission, requestMicrophonePermission] =
     useMicrophonePermissions();
-  const { draft, loading, error, saveError, create, update, changeStep, flush, discard } =
-    useVideoDraft({
-      userId,
-      draftId: params.draftId,
-    });
+  const {
+    draft,
+    loading,
+    error,
+    saveError,
+    create,
+    update,
+    changeStep,
+    saveExport,
+    flush,
+    discard,
+  } = useVideoDraft({
+    userId,
+    draftId: params.draftId,
+  });
   const [showCapture, setShowCapture] = useState(params.draftId === undefined);
   const [busy, setBusy] = useState(false);
   const [ingestError, setIngestError] = useState<string | null>(null);
@@ -293,8 +308,11 @@ function VideoComposerRuntimeInner({
   if (draft && !showCapture) {
     if (draft.lastStep !== "trim") {
       return (
-        <EditPlaceholder
+        <ExportStep
           draft={draft}
+          userId={userId}
+          saveExport={saveExport}
+          flush={flush}
           saveErrorMessage={saveError?.message ?? null}
           onBack={() => changeStep("trim")}
           onClose={handleClose}
@@ -380,46 +398,159 @@ function VideoComposerRuntimeInner({
   );
 }
 
-function EditPlaceholder({
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function exportErrorMessage(error: VideoComposerError | null): string | null {
+  if (!error) return null;
+  const key = `videoExport.errors.${error.code}`;
+  const translated = t(key);
+  return translated === key ? error.message : translated;
+}
+
+function ExportStep({
   draft,
+  userId,
+  saveExport,
+  flush,
   saveErrorMessage,
   onBack,
   onClose,
 }: {
   draft: VideoDraft;
+  userId: string;
+  saveExport: (next: VideoDraftExport | null) => Promise<VideoDraft | null>;
+  flush: () => Promise<void>;
   saveErrorMessage: string | null;
   onBack: () => void;
   onClose: () => void;
 }) {
   const theme = useTheme();
   const durationMs = draft.trim.endMs - draft.trim.startMs;
+  const paths = useMemo(
+    () => draftPaths(Paths.document.uri, buildUserKey(userId), draft.id),
+    [draft.id, userId],
+  );
+  const exporter = useExport({
+    draft,
+    paths,
+    saveExport,
+    totalMemory: Device.totalMemory,
+  });
+  const exporting = exporter.status === "exporting";
+  const ready = exporter.status === "ready";
+  const hasReadyExport = draft.export?.status === "ready";
+  const exportLabel = exporting
+    ? t("videoExport.exporting")
+    : hasReadyExport || ready
+      ? t("videoExport.reExport")
+      : t("videoExport.export");
+  const errorMessage = exportErrorMessage(exporter.error);
+  const progressPercent = Math.round(exporter.progress * 100);
+
+  const handleExport = useCallback(() => {
+    void (async () => {
+      await flush();
+      await exporter.start();
+    })();
+  }, [exporter, flush]);
 
   return (
-    <Screen header={false} testID="video-edit-placeholder">
+    <Screen header={false} testID="video-export-step">
       <View style={[styles.center, { gap: theme.space[3] }]}>
         <Text variant="title">
-          {t("videoComposer.editPlaceholderTitle")}
+          {ready ? t("videoExport.readyTitle") : t("videoExport.title")}
         </Text>
         <Text variant="body" color="textSecondary">
-          {t("videoComposer.editPlaceholderBody")}
+          {ready
+            ? t("videoExport.readyBody")
+            : exporting
+              ? t("videoExport.exportingBody")
+              : t("videoExport.body")}
         </Text>
         <Text variant="caption" color="textTertiary">
           {`${draft.source.width}×${draft.source.height} · ${formatDuration(durationMs)}`}
         </Text>
+
+        <View
+          accessibilityRole="progressbar"
+          accessibilityLabel={t("videoExport.progressLabel")}
+          accessibilityValue={{ min: 0, max: 100, now: progressPercent }}
+          testID="video-export-progress"
+          style={[
+            styles.progressTrack,
+            {
+              backgroundColor: theme.color.surfaceMuted,
+              borderRadius: theme.radius.md,
+            },
+          ]}
+        >
+          <View
+            style={[
+              styles.progressFill,
+              {
+                width: `${progressPercent}%` as `${number}%`,
+                backgroundColor: theme.color.primary,
+                borderRadius: theme.radius.md,
+              },
+            ]}
+          />
+        </View>
+
+        {errorMessage ? (
+          <Text
+            variant="caption"
+            color="danger"
+            testID="video-export-error"
+          >
+            {errorMessage}
+          </Text>
+        ) : null}
         {saveErrorMessage ? (
           <Text variant="caption" color="danger">
             {saveErrorMessage}
           </Text>
         ) : null}
+        {ready && exporter.result ? (
+          <Text
+            variant="caption"
+            color="textSecondary"
+            testID="video-export-result"
+          >
+            {`${formatBytes(exporter.result.fileSize)} · ${formatDuration(exporter.result.durationMs)}`}
+          </Text>
+        ) : null}
+
+        <Button
+          title={exportLabel}
+          onPress={handleExport}
+          disabled={exporting}
+          loading={exporting}
+          testID="video-export-button"
+        />
+        {exporting ? (
+          <Button
+            title={t("videoExport.cancel")}
+            variant="danger"
+            onPress={exporter.cancel}
+            testID="video-export-cancel"
+          />
+        ) : null}
         <Button
           title={t("videoTrim.back")}
           variant="secondary"
           onPress={onBack}
-          testID="video-edit-back"
+          disabled={exporting}
+          testID="video-export-back"
         />
         <Button
           title={t("videoComposer.close")}
+          variant="ghost"
           onPress={onClose}
+          disabled={exporting}
           testID="video-composer-runtime-close"
         />
       </View>
@@ -443,5 +574,13 @@ const styles = StyleSheet.create({
     right: 16,
     top: 96,
     padding: 12,
+  },
+  progressTrack: {
+    width: "100%",
+    height: 8,
+    overflow: "hidden",
+  },
+  progressFill: {
+    height: "100%",
   },
 });

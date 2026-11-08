@@ -172,6 +172,60 @@ describe("video draft store", () => {
     expect(entry.captionPreview).toBe("Hello world");
   });
 
+  it("stores export metadata without marking the draft stale", async () => {
+    const { store } = setup();
+    const draft = await store.createDraft({
+      userId: USER_ID,
+      source: SOURCE,
+      trim: TRIM,
+    });
+    const createdAt = "2026-11-08T10:05:00.000Z";
+
+    const saved = await store.saveExport(USER_ID, draft.id, {
+      status: "ready",
+      path: store.paths(USER_ID, draft.id).exportFile,
+      width: 1080,
+      height: 1920,
+      durationMs: 10_000,
+      fileSize: 4_000_000,
+      createdAt,
+      errorCode: null,
+    });
+
+    expect(saved.updatedAt).toBe(draft.updatedAt);
+    expect(saved.export).toMatchObject({ status: "ready", createdAt });
+    const [entry] = await store.listIndex(USER_ID);
+    expect(entry.exportStatus).toBe("ready");
+  });
+
+  it("marks an export stale after a later draft edit", async () => {
+    const { store } = setup();
+    const draft = await store.createDraft({
+      userId: USER_ID,
+      source: SOURCE,
+      trim: TRIM,
+    });
+    await store.saveExport(USER_ID, draft.id, {
+      status: "ready",
+      path: store.paths(USER_ID, draft.id).exportFile,
+      width: 1080,
+      height: 1920,
+      durationMs: 10_000,
+      fileSize: 4_000_000,
+      createdAt: "2026-11-08T10:05:00.000Z",
+      errorCode: null,
+    });
+
+    const withExport = await store.loadDraft(USER_ID, draft.id);
+    await store.saveDraft({
+      ...withExport,
+      updatedAt: "2026-11-08T10:10:00.000Z",
+    });
+
+    const [entry] = await store.listIndex(USER_ID);
+    expect(entry.exportStatus).toBe("stale");
+  });
+
   it("sorts the index newest first", async () => {
     const { store } = setup();
     const first = await store.createDraft({

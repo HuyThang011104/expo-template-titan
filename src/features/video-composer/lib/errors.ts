@@ -9,7 +9,15 @@ export type VideoComposerErrorCode =
   | "DRAFT_VERSION_UNSUPPORTED"
   | "DRAFT_LIMIT_REACHED"
   | "DRAFT_TOO_LARGE"
-  | "DRAFT_SAVE_FAILED";
+  | "DRAFT_SAVE_FAILED"
+  | "STORAGE_LOW"
+  | "EXPORT_BUSY"
+  | "EXPORT_CANCELLED"
+  | "EXPORT_INTERRUPTED"
+  | "EXPORT_FAILED"
+  | "EXPORT_MEMORY"
+  | "EXPORT_TOO_LARGE"
+  | "COVER_FAILED";
 
 const DEFAULT_MESSAGES: Record<VideoComposerErrorCode, string> = {
   DRAFT_NOT_FOUND: "Draft not found",
@@ -18,6 +26,14 @@ const DEFAULT_MESSAGES: Record<VideoComposerErrorCode, string> = {
   DRAFT_LIMIT_REACHED: "You can keep up to 20 video drafts",
   DRAFT_TOO_LARGE: "Draft data is too large to save",
   DRAFT_SAVE_FAILED: "Couldn't save draft",
+  STORAGE_LOW: "Not enough free storage to export",
+  EXPORT_BUSY: "An export is already running",
+  EXPORT_CANCELLED: "Export cancelled",
+  EXPORT_INTERRUPTED: "Export stopped. Continue when you return.",
+  EXPORT_FAILED: "Couldn't export video",
+  EXPORT_MEMORY: "Not enough memory to finish the export",
+  EXPORT_TOO_LARGE: "Exported video is too large",
+  COVER_FAILED: "Couldn't create the cover image",
 };
 
 export class VideoComposerError extends Error {

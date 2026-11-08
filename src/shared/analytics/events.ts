@@ -19,6 +19,10 @@ export const ANALYTICS_EVENTS = {
   authSignedOut: "auth_signed_out",
   pushOpened: "push_opened",
   videoEngineUnavailable: "video_engine_unavailable",
+  videoExportStarted: "video_export_started",
+  videoExportSucceeded: "video_export_succeeded",
+  videoExportFailed: "video_export_failed",
+  videoExportCancelled: "video_export_cancelled",
 } as const;
 
 export type AnalyticsEventName =

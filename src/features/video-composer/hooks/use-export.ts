@@ -1,0 +1,548 @@
+/**
+ * Silent export pipeline (VC1.6, spec §10).
+ *
+ * One export at a time. Writes `<draftId>.tmp.mp4`, renames on success, then
+ * generates the cover from the exported MP4 and moves it next to the draft.
+ * Cancel and app-background abort the engine, remove temp files, keep the
+ * draft, and never leave a half-written export behind.
+ *
+ * Audio is silent in Phase 1; multi-track export is wired in VC3.3. Engine and
+ * filesystem are injected so hook tests never touch a real device.
+ */
+
+import { requireOptionalNativeModule } from "expo";
+import { Directory, File, Paths } from "expo-file-system";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AppState, type AppStateStatus } from "react-native";
+import {
+  configureVideoMemory,
+  exportVideoComposition,
+  getVideoResourceStats,
+  type ExportOptions,
+  type ExportProfile,
+  type FrameDrawer,
+  type VideoComposition,
+} from "react-native-skia-webgpu-video";
+
+import { ANALYTICS_EVENTS, trackEvent } from "@/shared/analytics";
+import { logger } from "@/shared/observability/logger";
+
+import type { VideoDraft, VideoDraftExport } from "../types";
+import {
+  EXPORT_COVER_MAX_BYTES,
+  EXPORT_HEIGHT,
+  EXPORT_WIDTH,
+  SILENT_AUDIO,
+  assertExportFileSize,
+  buildComposition,
+  buildExportOptions,
+  createDrawFrame,
+  durationBucket,
+  elapsedBucket,
+  resolveVideoMemoryBudget,
+  sizeBucket,
+  toEnginePath,
+} from "../lib/composition";
+import {
+  VideoComposerError,
+  isVideoComposerError,
+} from "../lib/errors";
+import type { VideoDraftPaths } from "../lib/paths";
+import {
+  assertStorageFor,
+  estimateExportBytes,
+} from "../lib/storage-guard";
+
+export type ThumbnailOptions = {
+  inputPath: string;
+  timeMs: number;
+  outputPath: string;
+  maxWidth: number;
+  maxHeight: number;
+  quality: number;
+};
+
+export type ThumbnailResult = {
+  width: number;
+  height: number;
+  fileSize: number;
+};
+
+export type MediaPipelineLike = {
+  generateThumbnail: (options: ThumbnailOptions) => Promise<ThumbnailResult>;
+};
+
+export type ExportArguments = ExportOptions & {
+  videoComposition: VideoComposition;
+  drawFrame: FrameDrawer;
+  abortSignal?: AbortSignal;
+  onProgress?: (progress: {
+    framesCompleted: number;
+    nbFrames: number;
+  }) => void;
+  onProfile?: (profile: ExportProfile) => void;
+};
+
+export type ExportEngine = {
+  exportVideoComposition: (args: ExportArguments) => Promise<void>;
+  configureVideoMemory: (options: { maxBytes: number }) => void;
+  getVideoResourceStats: () => {
+    budget: { currentBytes: number; maxBytes: number } | null;
+  };
+};
+
+export type ExportFileSystem = {
+  ensureDirectory(uri: string): Promise<void>;
+  exists(uri: string): Promise<boolean>;
+  deleteFile(uri: string): Promise<void>;
+  moveFile(fromUri: string, toUri: string): Promise<void>;
+  sizeOf(uri: string): number;
+};
+
+export type ExportStatus =
+  | "idle"
+  | "exporting"
+  | "ready"
+  | "failed"
+  | "cancelled"
+  | "interrupted";
+
+export type ExportResult = {
+  path: string;
+  coverPath: string;
+  fileSize: number;
+  durationMs: number;
+  elapsedMs: number;
+};
+
+export type UseExportOptions = {
+  draft: VideoDraft | null;
+  paths: VideoDraftPaths | null;
+  saveExport: (next: VideoDraftExport | null) => Promise<unknown>;
+  engine?: ExportEngine;
+  fileSystem?: ExportFileSystem;
+  mediaPipeline?: MediaPipelineLike | null;
+  getAvailableDiskSpace?: () => number;
+  totalMemory?: number | null;
+  now?: () => Date;
+  subscribeAppState?: (listener: (state: AppStateStatus) => void) => () => void;
+};
+
+export type UseExportResult = {
+  status: ExportStatus;
+  progress: number;
+  error: VideoComposerError | null;
+  result: ExportResult | null;
+  busy: boolean;
+  start: () => Promise<void>;
+  cancel: () => void;
+  reset: () => void;
+};
+
+const defaultEngine: ExportEngine = {
+  exportVideoComposition: (args) => exportVideoComposition(args),
+  configureVideoMemory,
+  getVideoResourceStats: () => {
+    const stats = getVideoResourceStats();
+    return {
+      budget: stats.budget
+        ? {
+            currentBytes: stats.budget.currentBytes,
+            maxBytes: stats.budget.maxBytes,
+          }
+        : null,
+    };
+  },
+};
+
+export const expoExportFileSystem: ExportFileSystem = {
+  async ensureDirectory(uri) {
+    const directory = new Directory(uri);
+    if (!directory.exists) {
+      directory.create({ intermediates: true, idempotent: true });
+    }
+  },
+
+  async exists(uri) {
+    try {
+      return new File(uri).exists;
+    } catch {
+      return false;
+    }
+  },
+
+  async deleteFile(uri) {
+    const file = new File(uri);
+    if (file.exists) file.delete();
+  },
+
+  async moveFile(fromUri, toUri) {
+    await new File(fromUri).move(new File(toUri), { overwrite: true });
+  },
+
+  sizeOf(uri) {
+    return new File(uri).size;
+  },
+};
+
+function defaultMediaPipeline(): MediaPipelineLike | null {
+  return requireOptionalNativeModule<MediaPipelineLike>("MediaPipeline");
+}
+
+function defaultSubscribeAppState(
+  listener: (state: AppStateStatus) => void,
+): () => void {
+  const subscription = AppState.addEventListener("change", listener);
+  return () => subscription.remove();
+}
+
+function readAvailableDiskSpace(provider?: () => number): number {
+  try {
+    return provider ? provider() : Paths.availableDiskSpace;
+  } catch {
+    return 0;
+  }
+}
+
+function createAbortError(): Error {
+  const error = new Error("Export aborted");
+  error.name = "AbortError";
+  return error;
+}
+
+async function deleteIfExists(
+  fs: ExportFileSystem,
+  uri: string,
+): Promise<void> {
+  try {
+    if (await fs.exists(uri)) await fs.deleteFile(uri);
+  } catch {
+    // Best effort; cleanup of unreferenced files also runs at app start.
+  }
+}
+
+function mapExportFailure(failure: unknown): VideoComposerError {
+  if (isVideoComposerError(failure)) return failure;
+  const message = failure instanceof Error ? failure.message : "";
+  if (/queue|busy/i.test(message)) {
+    return new VideoComposerError("EXPORT_BUSY");
+  }
+  if (/memory|oom|out of memory/i.test(message)) {
+    return new VideoComposerError("EXPORT_MEMORY");
+  }
+  return new VideoComposerError("EXPORT_FAILED");
+}
+
+export function useExport(options: UseExportOptions): UseExportResult {
+  const {
+    draft,
+    paths,
+    saveExport,
+    engine: engineOption,
+    fileSystem: fileSystemOption,
+    mediaPipeline: mediaPipelineOption,
+    getAvailableDiskSpace,
+    totalMemory = null,
+    now,
+    subscribeAppState,
+  } = options;
+
+  const engine = useMemo(() => engineOption ?? defaultEngine, [engineOption]);
+  const fs = useMemo(
+    () => fileSystemOption ?? expoExportFileSystem,
+    [fileSystemOption],
+  );
+  const nowFn = useMemo(() => now ?? (() => new Date()), [now]);
+
+  const [status, setStatus] = useState<ExportStatus>("idle");
+  const [progress, setProgress] = useState(0);
+  const [error, setError] = useState<VideoComposerError | null>(null);
+  const [result, setResult] = useState<ExportResult | null>(null);
+
+  const mountedRef = useRef(true);
+  const statusRef = useRef<ExportStatus>("idle");
+  const abortRef = useRef<AbortController | null>(null);
+  const abortReasonRef = useRef<"user" | "background" | null>(null);
+  const memoryConfiguredRef = useRef(false);
+
+  const applyStatus = useCallback((next: ExportStatus) => {
+    statusRef.current = next;
+    if (mountedRef.current) setStatus(next);
+  }, []);
+
+  const setProgressSafe = useCallback((next: number) => {
+    if (!mountedRef.current) return;
+    setProgress(Math.min(1, Math.max(0, next)));
+  }, []);
+
+  const setErrorSafe = useCallback((next: VideoComposerError | null) => {
+    if (!mountedRef.current) return;
+    setError(next);
+  }, []);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const abortWithReason = useCallback(
+    (reason: "user" | "background") => {
+      if (statusRef.current !== "exporting") return;
+      const controller = abortRef.current;
+      if (!controller || controller.signal.aborted) return;
+      abortReasonRef.current = reason;
+      controller.abort();
+    },
+    [],
+  );
+
+  const subscribe = subscribeAppState ?? defaultSubscribeAppState;
+
+  useEffect(() => {
+    const unsubscribe = subscribe((state) => {
+      if (state !== "active") abortWithReason("background");
+    });
+    return () => {
+      unsubscribe();
+      abortWithReason("background");
+    };
+  }, [subscribe, abortWithReason]);
+
+  const cancel = useCallback(() => {
+    abortWithReason("user");
+  }, [abortWithReason]);
+
+  const reset = useCallback(() => {
+    if (statusRef.current === "exporting") return;
+    applyStatus("idle");
+    setProgressSafe(0);
+    setErrorSafe(null);
+    if (mountedRef.current) setResult(null);
+  }, [applyStatus, setErrorSafe, setProgressSafe]);
+
+  const start = useCallback(async () => {
+    if (statusRef.current === "exporting") {
+      setErrorSafe(new VideoComposerError("EXPORT_BUSY"));
+      return;
+    }
+    if (!draft || !paths) {
+      setErrorSafe(new VideoComposerError("EXPORT_FAILED"));
+      return;
+    }
+
+    const currentDraft = draft;
+    const currentPaths = paths;
+    const durationMs = currentDraft.trim.endMs - currentDraft.trim.startMs;
+
+    applyStatus("exporting");
+    setErrorSafe(null);
+    setProgressSafe(0);
+    if (mountedRef.current) setResult(null);
+
+    abortReasonRef.current = null;
+    const controller = new AbortController();
+    abortRef.current = controller;
+
+    const startedAt = Date.now();
+    let stage: "export" | "cover" | "finalize" = "export";
+    let exportMoved = false;
+    let coverMoved = false;
+
+    trackEvent(ANALYTICS_EVENTS.videoExportStarted, {
+      durationBucket: durationBucket(durationMs),
+      overlayCount:
+        currentDraft.overlays.text.length +
+        currentDraft.overlays.stickers.length,
+      hasMusic: currentDraft.audio.music !== null,
+      hasVoice: currentDraft.audio.voice !== null,
+    });
+
+    try {
+      if (!memoryConfiguredRef.current) {
+        engine.configureVideoMemory({
+          maxBytes: resolveVideoMemoryBudget(totalMemory),
+        });
+        memoryConfiguredRef.current = true;
+      }
+
+      const estimate = estimateExportBytes(durationMs);
+      assertStorageFor(readAvailableDiskSpace(getAvailableDiskSpace), estimate);
+
+      await fs.ensureDirectory(currentPaths.exportsDirectory);
+      await deleteIfExists(fs, currentPaths.exportTmp);
+      await deleteIfExists(fs, currentPaths.coverTmp);
+
+      const composition = buildComposition({
+        sourcePath: currentDraft.source.path,
+        trim: currentDraft.trim,
+        audio: SILENT_AUDIO,
+      });
+      const drawFrame = createDrawFrame(currentDraft.fit);
+      // Phase 1 is silent; VC3.3 turns audio options on after the gate.
+      const exportOptions = buildExportOptions(
+        toEnginePath(currentPaths.exportTmp),
+        false,
+      );
+
+      await engine.exportVideoComposition({
+        ...exportOptions,
+        videoComposition: composition,
+        drawFrame,
+        abortSignal: controller.signal,
+        onProgress: ({ framesCompleted, nbFrames }) => {
+          if (nbFrames > 0) {
+            setProgressSafe((0.9 * framesCompleted) / nbFrames);
+          }
+        },
+        onProfile: (profile) => {
+          logger.debug("[video-export] profile", {
+            frames: profile.frames,
+            totalMs: profile.totalMs,
+            drawMs: profile.drawMs,
+            encodeMs: profile.encodeMs,
+          });
+        },
+      });
+
+      if (controller.signal.aborted) throw createAbortError();
+      setProgressSafe(0.9);
+
+      const exportSize = fs.sizeOf(currentPaths.exportTmp);
+      assertExportFileSize(exportSize);
+
+      const stats = engine.getVideoResourceStats();
+      if (stats.budget && stats.budget.currentBytes > stats.budget.maxBytes) {
+        throw new VideoComposerError("EXPORT_MEMORY");
+      }
+
+      stage = "cover";
+      const pipeline = mediaPipelineOption ?? defaultMediaPipeline();
+      if (!pipeline) throw new VideoComposerError("COVER_FAILED");
+
+      const coverTimeMs = Math.min(
+        durationMs,
+        Math.max(0, currentDraft.cover.timeMs),
+      );
+      let thumbnail: ThumbnailResult | null = null;
+      for (let attempt = 0; attempt < 2 && thumbnail === null; attempt += 1) {
+        if (controller.signal.aborted) throw createAbortError();
+        try {
+          thumbnail = await pipeline.generateThumbnail({
+            // Cover comes from the freshly exported MP4, before any rename, so
+            // a cover failure cannot damage an older ready export.
+            inputPath: toEnginePath(currentPaths.exportTmp),
+            timeMs: coverTimeMs,
+            outputPath: toEnginePath(currentPaths.coverTmp),
+            maxWidth: EXPORT_WIDTH,
+            maxHeight: EXPORT_HEIGHT,
+            quality: 0.85,
+          });
+        } catch {
+          thumbnail = null;
+        }
+      }
+      if (thumbnail === null) {
+        throw new VideoComposerError("COVER_FAILED");
+      }
+      if (thumbnail.fileSize > EXPORT_COVER_MAX_BYTES) {
+        logger.warn("[video-export] cover exceeds target size", {
+          fileSize: thumbnail.fileSize,
+        });
+      }
+      if (controller.signal.aborted) throw createAbortError();
+      setProgressSafe(0.95);
+
+      stage = "finalize";
+      await fs.moveFile(currentPaths.exportTmp, currentPaths.exportFile);
+      exportMoved = true;
+      await fs.moveFile(currentPaths.coverTmp, currentPaths.cover);
+      coverMoved = true;
+
+      const nextExport: VideoDraftExport = {
+        status: "ready",
+        path: currentPaths.exportFile,
+        width: EXPORT_WIDTH,
+        height: EXPORT_HEIGHT,
+        durationMs,
+        fileSize: exportSize,
+        createdAt: nowFn().toISOString(),
+        errorCode: null,
+      };
+      await saveExport(nextExport);
+
+      setProgressSafe(1);
+      applyStatus("ready");
+      const elapsedMs = Date.now() - startedAt;
+      if (mountedRef.current) {
+        setResult({
+          path: currentPaths.exportFile,
+          coverPath: currentPaths.cover,
+          fileSize: exportSize,
+          durationMs,
+          elapsedMs,
+        });
+      }
+
+      trackEvent(ANALYTICS_EVENTS.videoExportSucceeded, {
+        durationBucket: durationBucket(durationMs),
+        elapsedBucket: elapsedBucket(elapsedMs),
+        outputSizeBucket: sizeBucket(exportSize),
+      });
+    } catch (failure) {
+      await deleteIfExists(fs, currentPaths.exportTmp);
+      await deleteIfExists(fs, currentPaths.coverTmp);
+      if (exportMoved) await deleteIfExists(fs, currentPaths.exportFile);
+      if (coverMoved) await deleteIfExists(fs, currentPaths.cover);
+
+      if (controller.signal.aborted) {
+        if (abortReasonRef.current === "background") {
+          applyStatus("interrupted");
+          setErrorSafe(new VideoComposerError("EXPORT_INTERRUPTED"));
+        } else {
+          applyStatus("cancelled");
+          setErrorSafe(new VideoComposerError("EXPORT_CANCELLED"));
+          trackEvent(ANALYTICS_EVENTS.videoExportCancelled, {
+            durationBucket: durationBucket(durationMs),
+          });
+        }
+      } else {
+        const mapped = mapExportFailure(failure);
+        applyStatus("failed");
+        setErrorSafe(mapped);
+        trackEvent(ANALYTICS_EVENTS.videoExportFailed, {
+          errorCode: mapped.code,
+          stage,
+        });
+      }
+    } finally {
+      abortRef.current = null;
+      abortReasonRef.current = null;
+    }
+  }, [
+    applyStatus,
+    draft,
+    engine,
+    fs,
+    getAvailableDiskSpace,
+    mediaPipelineOption,
+    nowFn,
+    paths,
+    saveExport,
+    setErrorSafe,
+    setProgressSafe,
+    totalMemory,
+  ]);
+
+  return {
+    status,
+    progress,
+    error,
+    result,
+    busy: status === "exporting",
+    start,
+    cancel,
+    reset,
+  };
+}

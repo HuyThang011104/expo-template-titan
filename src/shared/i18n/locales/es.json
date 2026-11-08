@@ -59,6 +59,29 @@
     "trimEnd": "Fin del recorte",
     "playhead": "Cabeza de reproducción"
   },
+  "videoExport": {
+    "title": "Exportar video",
+    "body": "Crea un MP4 1080×1920 y una portada.",
+    "exporting": "Exportando…",
+    "exportingBody": "Mantén esta pantalla abierta mientras se exporta el video.",
+    "readyTitle": "Exportación lista",
+    "readyBody": "El video y la portada se guardaron con este borrador.",
+    "export": "Exportar",
+    "reExport": "Exportar de nuevo",
+    "cancel": "Cancelar exportación",
+    "progressLabel": "Progreso de exportación",
+    "errors": {
+      "STORAGE_LOW": "No hay suficiente almacenamiento libre para exportar.",
+      "EXPORT_BUSY": "Ya hay una exportación en curso.",
+      "EXPORT_CANCELLED": "Exportación cancelada.",
+      "EXPORT_INTERRUPTED": "Exportación detenida. Continúa cuando vuelvas.",
+      "EXPORT_FAILED": "No se pudo exportar el video. Inténtalo de nuevo.",
+      "EXPORT_MEMORY": "No hay suficiente memoria para terminar la exportación.",
+      "EXPORT_TOO_LARGE": "El video exportado es demasiado grande.",
+      "COVER_FAILED": "No se pudo crear la portada.",
+      "DRAFT_SAVE_FAILED": "No se pudo guardar la exportación con este borrador."
+    }
+  },
   "videoCapture": {
     "cameraLoading": "Preparando la cámara…",
     "cameraDeniedTitle": "Se necesita acceso a la cámara",

@@ -1,0 +1,229 @@
+/**
+ * Export composition and drawing (VC1.6, spec §10).
+ *
+ * VC1.6 exports a silent 1080×1920 H.264 MP4: there are no overlays yet and
+ * the Phase 1 audio gate lands in VC3.3. `buildComposition` already models the
+ * original/music/voice tracks per §10.1 so VC3.1/VC3.3 only switch the audio
+ * input; the export runtime below passes `SILENT_AUDIO`.
+ *
+ * The draw function is pure: it never captures React state or Skia objects.
+ * Preview and export both reuse it later (VC2.2).
+ */
+
+import {
+  drawVideoFrame,
+  type ExportOptions,
+  type FrameDrawer,
+  type VideoComposition,
+  type VideoCompositionItem,
+} from "react-native-skia-webgpu-video";
+
+import type {
+  VideoDraftAudio,
+  VideoDraftTrim,
+  VideoFit,
+} from "../types";
+import { VideoComposerError } from "./errors";
+import { VIDEO_LIMITS } from "./limits";
+import { trimDurationMs } from "./trim";
+
+export const EXPORT_WIDTH = 1080;
+export const EXPORT_HEIGHT = 1920;
+export const EXPORT_FRAME_RATE = 30;
+export const EXPORT_BIT_RATE = 8_000_000;
+export const EXPORT_AUDIO_BIT_RATE = 128_000;
+export const EXPORT_AUDIO_SAMPLE_RATE = 44_100;
+export const EXPORT_AUDIO_CHANNEL_COUNT = 2;
+export const EXPORT_COVER_QUALITY = 0.85;
+export const EXPORT_COVER_MAX_BYTES = 500 * 1024;
+export const MUSIC_MAX_LOOPS = 8;
+export const EXPORT_MAX_LONG_SIDE = 1920;
+
+/** Phase 1 exports are silent until the VC3.3 audio gate. */
+export const SILENT_AUDIO: VideoDraftAudio = {
+  originalVolume: 0,
+  music: null,
+  voice: null,
+};
+
+const EPSILON = 1e-3;
+
+export type CompositionInput = {
+  sourcePath: string;
+  trim: VideoDraftTrim;
+  audio: VideoDraftAudio;
+};
+
+function clampVolume(volume: number): number {
+  if (!Number.isFinite(volume)) return 0;
+  return Math.min(1, Math.max(0, volume));
+}
+
+export function buildComposition({
+  sourcePath,
+  trim,
+  audio,
+}: CompositionInput): VideoComposition {
+  const duration = trimDurationMs(trim) / 1000;
+  if (!(duration > 0)) {
+    throw new VideoComposerError("EXPORT_FAILED", "Trim window is empty");
+  }
+
+  const items: VideoCompositionItem[] = [
+    {
+      id: "main",
+      kind: "video",
+      path: sourcePath,
+      compositionStartTime: 0,
+      startTime: trim.startMs / 1000,
+      duration,
+      maxLongSide: EXPORT_MAX_LONG_SIDE,
+      audio:
+        audio.originalVolume > 0
+          ? { volume: clampVolume(audio.originalVolume) }
+          : false,
+    },
+  ];
+
+  const music = audio.music;
+  if (music && music.volume > 0 && music.durationMs > 0) {
+    const musicDuration = music.durationMs / 1000;
+    const volume = clampVolume(music.volume);
+    let remaining = duration;
+    let index = 0;
+    while (remaining > EPSILON && index < MUSIC_MAX_LOOPS) {
+      const itemDuration = Math.min(musicDuration, remaining);
+      items.push({
+        id: `music-${index}`,
+        kind: "audio",
+        path: music.path,
+        compositionStartTime: duration - remaining,
+        startTime: 0,
+        duration: itemDuration,
+        volume,
+      });
+      remaining -= itemDuration;
+      index += 1;
+    }
+  }
+
+  const voice = audio.voice;
+  if (voice && voice.volume > 0 && voice.durationMs > 0) {
+    const voiceDuration = Math.min(voice.durationMs / 1000, duration);
+    if (voiceDuration > EPSILON) {
+      items.push({
+        id: "voice",
+        kind: "audio",
+        path: voice.path,
+        compositionStartTime: 0,
+        startTime: 0,
+        duration: voiceDuration,
+        volume: clampVolume(voice.volume),
+      });
+    }
+  }
+
+  return {
+    duration,
+    framePixelFormat: "yuv",
+    lazyDecoders: true,
+    items,
+  };
+}
+
+/**
+ * Pure frame drawer: black canvas, then the main video with the selected fit.
+ * Overlay drawing is added in VC2.1/VC2.2 on top of this order.
+ */
+export function createDrawFrame(fit: VideoFit): FrameDrawer {
+  return ({ canvas, frames, width, height }) => {
+    "worklet";
+    // Opaque black fill; kept allocation-light and free of Skia host objects.
+    canvas.clear(new Float32Array([0, 0, 0, 1]));
+    const frame = frames.main;
+    if (frame) {
+      drawVideoFrame(
+        canvas,
+        frame,
+        { x: 0, y: 0, width, height },
+        { fit },
+      );
+    }
+  };
+}
+
+export function buildExportOptions(
+  outPath: string,
+  includeAudio: boolean,
+): ExportOptions {
+  return {
+    outPath,
+    width: EXPORT_WIDTH,
+    height: EXPORT_HEIGHT,
+    frameRate: EXPORT_FRAME_RATE,
+    bitRate: EXPORT_BIT_RATE,
+    codec: "h264",
+    ...(includeAudio
+      ? {
+          audioBitRate: EXPORT_AUDIO_BIT_RATE,
+          audioSampleRate: EXPORT_AUDIO_SAMPLE_RATE,
+          audioChannelCount: EXPORT_AUDIO_CHANNEL_COUNT,
+        }
+      : {}),
+  };
+}
+
+/** Engine only accepts local paths; strip the `file://` scheme. */
+export function toEnginePath(uri: string): string {
+  if (!uri.startsWith("file://")) return uri;
+  return decodeURIComponent(uri.slice("file://".length));
+}
+
+/** Spec §14.1 memory tiers for engine-owned video resources. */
+export function resolveVideoMemoryBudget(totalMemory: number | null): number {
+  const sixGb = 6 * 1024 ** 3;
+  const fourGb = 4 * 1024 ** 3;
+  if (totalMemory == null) return 192 * 1024 * 1024;
+  if (totalMemory >= sixGb) return 256 * 1024 * 1024;
+  if (totalMemory >= fourGb) return 192 * 1024 * 1024;
+  return 128 * 1024 * 1024;
+}
+
+export function assertExportFileSize(fileSize: number): void {
+  if (!Number.isFinite(fileSize) || fileSize <= 0) {
+    throw new VideoComposerError("EXPORT_FAILED", "Exported file is empty");
+  }
+  if (fileSize > VIDEO_LIMITS.maxExportBytes) {
+    throw new VideoComposerError("EXPORT_TOO_LARGE");
+  }
+}
+
+export type DurationBucket = "<5s" | "5–15s" | "15–30s" | "30–60s";
+
+export function durationBucket(durationMs: number): DurationBucket {
+  if (durationMs < 5_000) return "<5s";
+  if (durationMs < 15_000) return "5–15s";
+  if (durationMs < 30_000) return "15–30s";
+  return "30–60s";
+}
+
+export type ElapsedBucket = "<30s" | "30–60s" | "60–120s" | ">120s";
+
+export function elapsedBucket(elapsedMs: number): ElapsedBucket {
+  if (elapsedMs < 30_000) return "<30s";
+  if (elapsedMs < 60_000) return "30–60s";
+  if (elapsedMs < 120_000) return "60–120s";
+  return ">120s";
+}
+
+export type SizeBucket = "<10MB" | "10–30MB" | "30–60MB" | ">60MB";
+
+export function sizeBucket(bytes: number): SizeBucket {
+  const tenMb = 10 * 1024 * 1024;
+  const thirtyMb = 30 * 1024 * 1024;
+  const sixtyMb = 60 * 1024 * 1024;
+  if (bytes < tenMb) return "<10MB";
+  if (bytes < thirtyMb) return "10–30MB";
+  if (bytes < sixtyMb) return "30–60MB";
+  return ">60MB";
+}
