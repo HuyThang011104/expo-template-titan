@@ -37,5 +37,14 @@
     "placeholderTitle": "Editor de video",
     "placeholderBody": "La captura y la edición llegarán en la próxima actualización.",
     "close": "Cerrar"
+  },
+  "createMenu": {
+    "video": "Video",
+    "videoSubtitle": "Graba o elige un video vertical",
+    "post": "Foto o texto",
+    "postSubtitle": "Comparte fotos o una idea",
+    "drafts": "Borradores",
+    "draftsSubtitle": "Continúa un borrador de video",
+    "unavailableSubtitle": "Actualiza la app para usar video"
   }
 }

@@ -46,4 +46,14 @@ export const hrefs = {
     ({ pathname: "/(app)/(inbox)/chats/[id]", params: { id } }) as unknown as Href,
   /** G3.3: thread list entry (Inbox header button, push targets). */
   chats: (): Href => ({ pathname: "/(app)/(inbox)/chats" }) as unknown as Href,
+  /** VC1.2: Create tab opens a sheet, not a composer. */
+  createMenu: (): Href => ({ pathname: "/create-menu" }) as unknown as Href,
+  /** VC1.1/VC1.2: vertical video composer. Source media lives in a draft. */
+  videoComposer: (params: {
+    draftId?: string;
+    mode?: "capture" | "library";
+  } = {}): Href =>
+    ({ pathname: "/video-composer", params }) as unknown as Href,
+  /** VC4.3: video draft list. */
+  videoDrafts: (): Href => ({ pathname: "/video-drafts" }) as unknown as Href,
 };

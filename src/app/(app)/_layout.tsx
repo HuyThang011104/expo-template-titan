@@ -3,6 +3,7 @@ import { TabList, TabSlot, TabTrigger, Tabs } from "expo-router/ui";
 import { useEffect } from "react";
 
 import { useInbox } from "@/features/inbox";
+import { hrefs } from "@/shared/navigation/hrefs";
 import { captureError } from "@/shared/observability";
 import { ErrorScreen } from "@/shared/ui";
 import { GlassTabBar } from "@/shared/ui/navigation/glass-tab-bar";
@@ -45,8 +46,9 @@ const TABS = [
 /**
  * Headless tabs with the glass tab bar. The bar renders on the four root
  * routes and hides on nested routes (chat detail, create). Create is a
- * button, not a trigger: it pushes the composer sheet. The inbox badge reads
- * the same entity-backed count as the Inbox screen; the whole layout
+ * button, not a trigger: it opens the Create menu sheet (VC1.2), which then
+ * routes to the photo/text composer or the video composer. The inbox badge
+ * reads the same entity-backed count as the Inbox screen; the whole layout
  * unmounts on logout, so no fetch happens without a session.
  */
 export default function AppTabsLayout() {
@@ -62,7 +64,7 @@ export default function AppTabsLayout() {
           <GlassTabBar
             items={TABS}
             hidden={!showBar}
-            onCreate={() => router.push("/composer")}
+            onCreate={() => router.push(hrefs.createMenu())}
           >
             {TABS.map((item) => (
               <TabTrigger

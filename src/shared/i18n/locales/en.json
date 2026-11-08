@@ -37,5 +37,14 @@
     "placeholderTitle": "Video composer",
     "placeholderBody": "Capture and editing will be available in the next update.",
     "close": "Close"
+  },
+  "createMenu": {
+    "video": "Video",
+    "videoSubtitle": "Record or choose a vertical video",
+    "post": "Photo or text",
+    "postSubtitle": "Share photos or a thought",
+    "drafts": "Drafts",
+    "draftsSubtitle": "Continue a video draft",
+    "unavailableSubtitle": "Update the app to use video"
   }
 }

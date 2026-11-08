@@ -37,5 +37,14 @@
     "placeholderTitle": "Trình dựng video",
     "placeholderBody": "Quay và chỉnh sửa sẽ có trong bản cập nhật tiếp theo.",
     "close": "Đóng"
+  },
+  "createMenu": {
+    "video": "Video",
+    "videoSubtitle": "Quay hoặc chọn video dọc",
+    "post": "Ảnh hoặc văn bản",
+    "postSubtitle": "Chia sẻ ảnh hoặc một suy nghĩ",
+    "drafts": "Bản nháp",
+    "draftsSubtitle": "Tiếp tục bản nháp video",
+    "unavailableSubtitle": "Cập nhật ứng dụng để dùng video"
   }
 }
