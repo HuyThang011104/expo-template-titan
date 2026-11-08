@@ -20,6 +20,10 @@ minimumReleaseAgeExclude:
   - '@tanstack/query-async-storage-persister@5.103.2'
   - '@tanstack/query-persist-client-core@5.103.2'
   - '@tanstack/react-query-persist-client@5.103.2'
+patchedDependencies:
+  react-native-skia@3.7.4: patches/react-native-skia@3.7.4.patch
+overrides:
+  react-native-webgpu-dawn: 157.0.0
 
 # NOTE (D1): documentation/ is intentionally NOT a workspace package.
 # The Docusaurus site has its own deps (React 18) isolated from the Expo app

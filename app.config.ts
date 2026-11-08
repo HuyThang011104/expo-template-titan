@@ -92,9 +92,28 @@ const config: ExpoConfig = {
     "expo-video",
     "expo-audio",
     "expo-sqlite",
+    // Video composer engine: WebGPU must run before build-properties so the
+    // latter can raise minSdk 26 -> 28.
+    "react-native-webgpu",
+    [
+      "expo-build-properties",
+      {
+        android: { minSdkVersion: 28 },
+        ios: { deploymentTarget: "16.4" },
+      },
+    ],
+    // Camera permissions must land before Titan's permission messages.
+    [
+      "expo-camera",
+      {
+        recordAudioAndroid: true,
+        barcodeScannerEnabled: false,
+      },
+    ],
     // Sentry sourcemaps + native init. Org/project/token come from build env; missing token only skips upload.
     "@sentry/react-native/expo",
     "./plugins/with-titan-permissions",
+    "./plugins/with-video-composer",
   ],
   experiments: {
     typedRoutes: true,

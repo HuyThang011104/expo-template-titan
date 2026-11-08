@@ -15,14 +15,18 @@
     "expo-asset": "~57.0.18",
     "expo-audio": "~57.0.5",
     "expo-blur": "~57.0.3",
+    "expo-build-properties": "~57.0.23",
+    "expo-camera": "~57.0.6",
     "expo-constants": "~57.0.19",
     "expo-dev-client": "~57.0.19",
     "expo-device": "~57.0.2",
+    "expo-file-system": "~57.0.7",
     "expo-font": "~57.0.4",
     "expo-glass-effect": "~57.0.3",
     "expo-haptics": "~57.0.3",
     "expo-image": "~57.0.5",
     "expo-image-picker": "~57.0.19",
+    "expo-keep-awake": "~57.0.2",
     "expo-linking": "~57.0.10",
     "expo-liquid-glass-view": "0.1.11",
     "expo-localization": "~57.0.2",
@@ -43,11 +47,14 @@
     "react-native-gesture-handler": "~2.32.0",
     "react-native-keyboard-controller": "1.21.9",
     "react-native-pager-view": "8.0.2",
-    "react-native-reanimated": "4.5.1",
+    "react-native-reanimated": "4.5.3",
     "react-native-safe-area-context": "~5.7.0",
     "react-native-screens": "~4.26.0",
+    "react-native-skia": "3.7.4",
+    "react-native-skia-webgpu-video": "0.1.0-beta.4",
     "react-native-web": "~0.21.0",
-    "react-native-worklets": "0.10.1",
+    "react-native-webgpu": "0.19.0",
+    "react-native-worklets": "0.11.3",
     "zod": "^4.6.5"
   },
   "devDependencies": {
@@ -82,6 +89,7 @@
     "contract:sync": "node scripts/sync-contract.mjs",
     "contract:verify": "node scripts/verify-contract.mjs",
     "check:tokens": "node scripts/check-tokens.mjs",
+    "verify:skia-patch": "node scripts/verify-skia-patch.mjs",
     "test": "jest --watchman=false --passWithNoTests",
     "prebuild": "expo prebuild",
     "sentry:sourcemaps": "sentry-expo-upload-sourcemaps dist",
@@ -90,7 +98,15 @@
     "docs:lint:md": "pnpm --ignore-workspace --dir documentation lint:md",
     "docs:spell": "pnpm --ignore-workspace --dir documentation spell",
     "prepare": "husky",
-    "postinstall": "pnpm codegen"
+    "postinstall": "pnpm codegen && node scripts/verify-skia-patch.mjs"
+  },
+  "expo": {
+    "install": {
+      "exclude": [
+        "react-native-reanimated",
+        "react-native-worklets"
+      ]
+    }
   },
   "lint-staged": {
     "*.{ts,tsx}": [

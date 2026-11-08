@@ -1,0 +1,152 @@
+diff --git a/cpp/api/JsiSkApi.h b/cpp/api/JsiSkApi.h
+index 75b8c7bf48b42d0106b6b584208f7dcd83bc706b..ed036387981edcfe489797c802eb205dbef73b57 100644
+--- a/cpp/api/JsiSkApi.h
++++ b/cpp/api/JsiSkApi.h
+@@ -160,6 +160,16 @@ public:
+   JSI_HOST_FUNCTION(Color) {
+     return JsiSkColor::createCtor()(runtime, thisValue, arguments, count);
+   }
++  // Private video-export cleanup. Only the calling thread's recorders are
++  // trimmed; the shared Context cache and other threads' recorders are
++  // untouched.
++  JSI_HOST_FUNCTION(__rnskvTrimRecorderCache) {
++    auto &context = DawnContext::getInstance();
++    context.submitRecordingChecked(context.getRecorder(),
++                                   skgpu::graphite::SyncToCpu::kYes);
++    DawnContext::trimThreadRecorders(std::chrono::milliseconds(0), true);
++    return jsi::Value::undefined();
++  }
+   JSI_HOST_FUNCTION(getNativeDevice) {
+     // Raw WGPUDevice pointer of the Graphite device, as a BigInt. Consumed by
+     // react-native-webgpu's importDevice(), which AddRefs it; the pointer
+@@ -264,6 +274,8 @@ public:
+   }
+ 
+   static void definePrototype(jsi::Runtime &runtime, jsi::Object &prototype) {
++    installHostMethod(runtime, prototype, "__rnskvTrimRecorderCache",
++                      &JsiSkApi::__rnskvTrimRecorderCache);
+     installHostMethod(runtime, prototype, "getNativeDevice",
+                       &JsiSkApi::getNativeDevice);
+     installGetterWithRuntime(runtime, prototype, "gpu", &JsiSkApi::getGpu);
+diff --git a/cpp/api/JsiSkSurface.h b/cpp/api/JsiSkSurface.h
+index 02aaf86b30e8011a913160fba8e54231e3a5a771..c44604687b3292a1a5048bc6e587a2c34b308126 100644
+--- a/cpp/api/JsiSkSurface.h
++++ b/cpp/api/JsiSkSurface.h
+@@ -52,6 +52,26 @@ public:
+     }
+   }
+ 
++  // Opt-in for consumers that release native buffers after GPU completion.
++  // Other Skia surfaces preserve their existing flush/snapshot behavior.
++  void enableCheckedSubmissions() {
++    if (!getObject()->recorder()) {
++      throw std::runtime_error(
++          "Checked GPU submissions require a Graphite surface");
++    }
++    _checkedSubmissions = true;
++  }
++
++  void submitRecording(skgpu::graphite::Recorder *recorder,
++                       skgpu::graphite::SyncToCpu syncToCpu =
++                           skgpu::graphite::SyncToCpu::kNo) {
++    if (_checkedSubmissions) {
++      DawnContext::getInstance().submitRecordingChecked(recorder, syncToCpu);
++    } else {
++      DawnContext::getInstance().submitRecording(recorder, syncToCpu);
++    }
++  }
++
+   // TODO-API: Properties?
+   double width() { return static_cast<double>(getObject()->width()); }
+   double height() { return static_cast<double>(getObject()->height()); }
+@@ -85,9 +105,8 @@ public:
+     // only Graphite-backed surfaces need to snap and submit a recording. One
+     // made on a GPU device lost since submits nothing (see DawnContext).
+     if (auto *recorder = surface->recorder()) {
+-      DawnContext::getInstance().submitRecording(
+-          recorder, sync ? skgpu::graphite::SyncToCpu::kYes
+-                         : skgpu::graphite::SyncToCpu::kNo);
++      submitRecording(recorder, sync ? skgpu::graphite::SyncToCpu::kYes
++                                     : skgpu::graphite::SyncToCpu::kNo);
+     }
+   }
+ 
+@@ -120,10 +139,15 @@ public:
+     } else {
+       image = surface->makeImageSnapshot();
+     }
++    // A checked surface keeps the previously published image if snapshot
++    // allocation failed.
++    if (!image && _checkedSubmissions) {
++      throw jsi::JSError(runtime, "Cannot allocate Skia surface snapshot");
++    }
+     // A raster surface (e.g. Skia.Surface.Make) has no Graphite recorder; its
+     // snapshot is already a valid CPU image, so skip the recording submit.
+     if (auto *recorder = surface->recorder()) {
+-      DawnContext::getInstance().submitRecording(recorder);
++      submitRecording(recorder);
+     }
+     if (count > 1 && arguments[1].isObject()) {
+       auto jsiImage = getJsiObject<JsiSkImage>(runtime, arguments[1]);
+@@ -196,6 +220,8 @@ public:
+                       &JsiSkSurface::makeImageSnapshot);
+     installMethod(runtime, prototype, "asImage", &JsiSkSurface::asImage);
+     installMethod(runtime, prototype, "flush", &JsiSkSurface::flush);
++    installMethod(runtime, prototype, "enableCheckedSubmissions",
++                  &JsiSkSurface::enableCheckedSubmissions);
+   }
+ 
+ protected:
+@@ -222,6 +248,7 @@ private:
+ 
+   std::shared_ptr<Dispatcher> _dispatcher;
+   std::shared_ptr<JsiSkCanvas> _canvas;
++  bool _checkedSubmissions = false;
+ };
+ 
+ } // namespace RNSkia
+diff --git a/cpp/rnskia/RNDawnContext.h b/cpp/rnskia/RNDawnContext.h
+index e7bab52f994d2bf5f2e2f2f2491542d06e6df368..bbb9885d3f173fa74da74540bc103497a4577164 100644
+--- a/cpp/rnskia/RNDawnContext.h
++++ b/cpp/rnskia/RNDawnContext.h
+@@ -483,6 +483,40 @@ public:
+     return inserted;
+   }
+ 
++  // Checked only for surfaces that explicitly opt into this contract: like
++  // submitRecording, but a recording that would not run throws instead of
++  // being dropped. A valid empty Recording is accepted; Recorder::snap()
++  // returns nullptr on failure.
++  void submitRecordingChecked(
++      skgpu::graphite::Recorder *recorder,
++      skgpu::graphite::SyncToCpu syncToCpu = skgpu::graphite::SyncToCpu::kNo) {
++    if (recorder == nullptr) {
++      throw std::runtime_error(
++          "Checked GPU submissions require a Graphite recorder");
++    }
++    auto recording = recorder->snap();
++    if (recording == nullptr) {
++      throw std::runtime_error("Cannot create checked Graphite recording");
++    }
++    std::lock_guard<std::mutex> lock(_mutex);
++    auto *current = _current.load(std::memory_order_acquire);
++    if (generationOf(recorder) != current->id ||
++        current->lost.load(std::memory_order_acquire)) {
++      throw std::runtime_error(
++          "The GPU device was lost; a checked recording cannot run");
++    }
++    skgpu::graphite::InsertRecordingInfo info;
++    info.fRecording = recording.get();
++    auto status = current->context->insertRecording(info);
++    if (!static_cast<bool>(status)) {
++      throw std::runtime_error("Graphite rejected a checked recording: " +
++                               status.message());
++    }
++    if (!current->context->submit(syncToCpu)) {
++      throw std::runtime_error("Graphite checked submission failed");
++    }
++  }
++
+   /**
+    Replays the recordings, in order, onto the target surface (a deferred
+    canvas target) and submits them as one batch. A recording Graphite

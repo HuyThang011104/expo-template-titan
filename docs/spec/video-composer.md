@@ -9,7 +9,7 @@
 
 | Trường       | Giá trị                                                                                                                              |
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
-| Trạng thái   | **Approved v1.0 — phạm vi sản phẩm đã chốt; API contract là đề xuất chờ backend xác nhận**                                           |
+| Trạng thái   | **Approved v1.1 — music chọn từ catalog bundled; API contract là đề xuất chờ backend xác nhận**                                      |
 | Ngày         | 2026-11-08                                                                                                                           |
 | Phạm vi      | Video post dọc kiểu TikTok: quay/chọn, trim, cover, overlay, audio, draft, export, publish, feed playback                            |
 | Liên quan    | `docs/design-system.md`, `docs/feel-spec.md`, `AGENTS.md`, `src/features/composer/`, `src/entities/post/`, `modules/media-pipeline/` |
@@ -24,33 +24,34 @@
 
 ## 0. Quyết định đã chốt
 
-| #   | Quyết định       | Giá trị                                                                                         | Hệ quả                                               |
-| --- | ---------------- | ----------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
-| D1  | Loại nội dung    | **Video post dọc**, không phải Story 24h                                                        | Không có viewer story, không có expiry               |
-| D2  | Điểm vào         | Create tab mở **Create menu**: Video / Photo or text / Drafts                                   | Không còn push thẳng `/composer`                     |
-| D3  | Số clip          | **Một clip** mỗi post                                                                           | Không multi-clip, không transition, không speed ramp |
-| D4  | Thời lượng       | **1–60 giây**; source tối đa 10 phút / 500 MB                                                   | User trim một cửa sổ tối đa 60 giây                  |
-| D5  | Output           | **1080×1920, 30 fps, H.264, ~8 Mbps, AAC 128 kbps, MP4**, tối đa 100 MB                         | Luôn export MP4 cuối trước khi publish               |
-| D6  | Feed             | Video post hiển thị **9:16**, full-bleed, poster từ cover đã upload                             | Feed cũ 16:9 vẫn đọc được                            |
-| D7  | Editor           | **Native RN controls + Skia canvas preview**                                                    | Không dựng toàn bộ UI bằng Skia                      |
-| D8  | Overlay          | Text, sticker, vẽ tay; **static cho toàn clip**                                                 | Timed overlay, animation, keyframe để sau            |
-| D9  | Toạ độ overlay   | **Normalized 0..1** theo khung output                                                           | Preview và export dùng cùng một draw function        |
-| D10 | Text input       | Native bottom sheet/TextInput; Skia chỉ render                                                  | Tránh IME/caret/selection trên canvas                |
-| D11 | Audio            | Original + một music track + một voice-over; volume thủ công                                    | Không ducking, không fade, không waveform            |
-| D12 | Cover            | Chọn thời điểm; generate từ **MP4 đã export**; JPEG 1080×1920                                   | Cover khớp 100% với frame đã publish                 |
-| D13 | Draft            | Local, namespaced theo user; SQLite JSON + file trong document directory                        | Không cloud draft, không sync                        |
-| D14 | Offline          | **Export offline có; publish offline không**                                                    | Publish cần mạng, lỗi thì giữ draft + file và Retry  |
-| D15 | Outbox           | **Không dùng outbox cho video**                                                                 | Tránh video 100 MB chặn outbox chat/photo            |
-| D16 | Backend          | Chỉ nhận **MP4 cuối + cover + caption + metadata**                                              | Không upload overlay/draft/audio track riêng         |
-| D17 | Dependencies     | Pin đúng bộ beta.4: Skia 3.7.4, WebGPU 0.19.0, Reanimated 4.5.3, Worklets 0.11.3, engine beta.4 | Không dùng README main chưa publish                  |
-| D18 | Engine lifecycle | Import **lazy** sau capability check                                                            | Dev client cũ không crash khi mở app                 |
-| D19 | Platform         | iOS 16.4+, Android API 28+, Vulkan 1.1; dev build                                               | Không Expo Go, không web                             |
-| D20 | Composer cũ      | Photo/text giữ nguyên; entry video chuyển sang editor mới                                       | Không có hai pipeline video song song                |
-| D21 | Trim precision   | 100 ms; frame output 30 fps                                                                     | UI và metadata dùng ms                               |
-| D22 | Fit              | `cover` mặc định; có toggle `contain`                                                           | Hỗ trợ video ngang, có letterbox đen                 |
-| D23 | Export queue     | Tối đa 1 active + 3 waiting do engine quản lý                                                   | UI chỉ cho một export tại một thời điểm              |
-| D24 | Publish retry    | Cùng `Idempotency-Key` khi retry không sửa; key mới nếu user sửa rồi đăng lại                    | Response mất không tạo post trùng                    |
-| D25 | Feature flag     | `isVideoEngineAvailable()` + fallback screen                                                    | Có thể ẩn Video/Drafts khi binary chưa rebuild       |
+| #   | Quyết định       | Giá trị                                                                                         | Hệ quả                                                                                 |
+| --- | ---------------- | ----------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| D1  | Loại nội dung    | **Video post dọc**, không phải Story 24h                                                        | Không có viewer story, không có expiry                                                 |
+| D2  | Điểm vào         | Create tab mở **Create menu**: Video / Photo or text / Drafts                                   | Không còn push thẳng `/composer`                                                       |
+| D3  | Số clip          | **Một clip** mỗi post                                                                           | Không multi-clip, không transition, không speed ramp                                   |
+| D4  | Thời lượng       | **1–60 giây**; source tối đa 10 phút / 500 MB                                                   | User trim một cửa sổ tối đa 60 giây                                                    |
+| D5  | Output           | **1080×1920, 30 fps, H.264, ~8 Mbps, AAC 128 kbps, MP4**, tối đa 100 MB                         | Luôn export MP4 cuối trước khi publish                                                 |
+| D6  | Feed             | Video post hiển thị **9:16**, full-bleed, poster từ cover đã upload                             | Feed cũ 16:9 vẫn đọc được                                                              |
+| D7  | Editor           | **Native RN controls + Skia canvas preview**                                                    | Không dựng toàn bộ UI bằng Skia                                                        |
+| D8  | Overlay          | Text, sticker, vẽ tay; **static cho toàn clip**                                                 | Timed overlay, animation, keyframe để sau                                              |
+| D9  | Toạ độ overlay   | **Normalized 0..1** theo khung output                                                           | Preview và export dùng cùng một draw function                                          |
+| D10 | Text input       | Native bottom sheet/TextInput; Skia chỉ render                                                  | Tránh IME/caret/selection trên canvas                                                  |
+| D11 | Audio            | Original + một music track (catalog bundled) + một voice-over; volume thủ công                  | Không ducking, không fade, không waveform                                              |
+| D12 | Cover            | Chọn thời điểm; generate từ **MP4 đã export**; JPEG 1080×1920                                   | Cover khớp 100% với frame đã publish                                                   |
+| D13 | Draft            | Local, namespaced theo user; SQLite JSON + file trong document directory                        | Không cloud draft, không sync                                                          |
+| D14 | Offline          | **Export offline có; publish offline không**                                                    | Publish cần mạng, lỗi thì giữ draft + file và Retry                                    |
+| D15 | Outbox           | **Không dùng outbox cho video**                                                                 | Tránh video 100 MB chặn outbox chat/photo                                              |
+| D16 | Backend          | Chỉ nhận **MP4 cuối + cover + caption + metadata**                                              | Không upload overlay/draft/audio track riêng                                           |
+| D17 | Dependencies     | Pin đúng bộ beta.4: Skia 3.7.4, WebGPU 0.19.0, Reanimated 4.5.3, Worklets 0.11.3, engine beta.4 | Không dùng README main chưa publish                                                    |
+| D18 | Engine lifecycle | Import **lazy** sau capability check                                                            | Dev client cũ không crash khi mở app                                                   |
+| D19 | Platform         | iOS 16.4+, Android API 28+, Vulkan 1.1; dev build                                               | Không Expo Go, không web                                                               |
+| D20 | Composer cũ      | Photo/text giữ nguyên; entry video chuyển sang editor mới                                       | Không có hai pipeline video song song                                                  |
+| D21 | Trim precision   | 100 ms; frame output 30 fps                                                                     | UI và metadata dùng ms                                                                 |
+| D22 | Fit              | `cover` mặc định; có toggle `contain`                                                           | Hỗ trợ video ngang, có letterbox đen                                                   |
+| D23 | Export queue     | Tối đa 1 active + 3 waiting do engine quản lý                                                   | UI chỉ cho một export tại một thời điểm                                                |
+| D24 | Publish retry    | Cùng `Idempotency-Key` khi retry không sửa; key mới nếu user sửa rồi đăng lại                   | Response mất không tạo post trùng                                                      |
+| D25 | Feature flag     | `isVideoEngineAvailable()` + fallback screen                                                    | Có thể ẩn Video/Drafts khi binary chưa rebuild                                         |
+| D26 | Music source     | **Catalog bundled trong app, 10 track dev-only**                                                | Không dùng document picker; track copy vào draft; đổi nguồn sau không đổi draft schema |
 
 ### 0.1 Ràng buộc dependency chính xác
 
@@ -65,7 +66,7 @@
 | `expo-camera`                    | `~57.0.6`         | Thêm mới                                               |
 | `expo-build-properties`          | `~57.0.23`        | Thêm mới                                               |
 | `expo-file-system`               | SDK 57 compatible | Thêm direct dependency                                 |
-| `expo-document-picker`           | SDK 57 compatible | Chọn nhạc local                                        |
+| `expo-asset`                     | SDK 57 compatible | Resolve bundled music asset trước khi copy vào draft   |
 | `expo-keep-awake`                | SDK 57 compatible | Giữ màn hình sáng khi export/upload                    |
 
 README main branch của engine ghi Skia `3.9.1` / WebGPU `0.21.0`; các version
@@ -105,13 +106,13 @@ khi có release chính thức, kèm chạy lại toàn bộ test matrix.
 - Multi-clip, transition, speed, reverse, freeze frame.
 - Filter, LUT, beauty, background removal, green screen.
 - Timed text/sticker, animation, keyframe.
-- Auto caption, speech-to-text, lyric, sound catalog.
+- Auto caption, speech-to-text, lyric, remote sound catalog, search.
 - Cloud draft, cross-device draft, draft sync.
 - Background upload, resumable upload, publish khi offline.
 - Web support, Expo Go support, tablet-specific layout.
 - Server-side editing/transcoding.
 - Layer reordering, grouping, blend mode.
-- Music catalog, waveform, beat detection, ducking.
+- Remote music catalog, search, waveform, beat detection, ducking.
 - Cover gallery/upload ảnh ngoài frame video.
 
 ---
@@ -355,10 +356,13 @@ Layout:
 
 - Original volume slider 0–1, default 1.
 - Music:
-  - Pick local audio bằng `expo-document-picker`.
-  - Copy file vào draft; hiển thị tên file + duration.
+  - Mở catalog 10 track bundled; không dùng document picker.
+  - Mỗi row: artwork màu, title, artist (fake), duration, preview play/pause.
+  - Chọn track -> copy asset vào draft; hiển thị title + duration; có
+    Change/Remove.
   - Volume 0–1, default 0.5 nếu có voice-over, ngược lại 0.8.
   - Loop bằng cách lặp audio item đến hết composition; tối đa 8 vòng.
+  - Catalog chi tiết ở §8.2.
 - Voice-over:
   - Record bằng `expo-audio`; tối đa bằng duration video.
   - Preview video muted trong lúc record.
@@ -367,7 +371,8 @@ Layout:
 - Không fade/ducking/waveform V1.
 - Nếu music/voice không dùng được do engine audio fail: ẩn sau feature flag
   `VIDEO_MULTITRACK_AUDIO` (mặc định bật sau khi pass gate).
-- Test IDs: `video-audio-original-volume`, `video-music-pick`,
+- Test IDs: `video-audio-original-volume`, `video-music-list`,
+  `video-music-track-<id>`, `video-music-preview`, `video-music-remove`,
   `video-voice-record`.
 
 ### 4.8 Publish
@@ -700,11 +705,11 @@ duration = durationMs / 1000
 
 ### 8.1 Track model
 
-| Track      | Số lượng | Volume                              | Ghi chú                                      |
-| ---------- | -------- | ----------------------------------- | -------------------------------------------- |
-| Original   | 0/1      | 0–1, default 1                      | Từ video source; `audio: false` nếu volume 0 |
-| Music      | 0/1      | 0–1, default 0.8 / 0.5 nếu có voice | Local file; loop tối đa 8 vòng               |
-| Voice-over | 0/1      | 0–1, default 1                      | Record bằng expo-audio; bắt đầu tại 0        |
+| Track      | Số lượng | Volume                              | Ghi chú                                            |
+| ---------- | -------- | ----------------------------------- | -------------------------------------------------- |
+| Original   | 0/1      | 0–1, default 1                      | Từ video source; `audio: false` nếu volume 0       |
+| Music      | 0/1      | 0–1, default 0.8 / 0.5 nếu có voice | Catalog bundled copy vào draft; loop tối đa 8 vòng |
+| Voice-over | 0/1      | 0–1, default 1                      | Record bằng expo-audio; bắt đầu tại 0              |
 
 - Tổng volume có thể clip; UI warning nếu original + music + voice > 1.5.
 - Không normalize, không compressor, không ducking V1.
@@ -712,7 +717,41 @@ duration = durationMs / 1000
 - Voice-over bắt đầu tại 0; không offset V1.
 - Nếu source không có audio, ẩn original volume.
 
-### 8.2 Recording voice-over
+### 8.2 Music catalog (bundled, dev-only)
+
+- Nguồn nhạc là catalog cố định trong app, không phải file local của user.
+- 10 track tại `assets/music/*.m4a`; mỗi track 15–30 giây để giữ bundle nhỏ
+  (mục tiêu +4–6 MB).
+- `src/features/video-composer/lib/music-catalog.ts`:
+
+  ```ts
+  type MusicTrack = {
+    id: string; // vd "dev-01"
+    title: string;
+    artist: string; // fake, hiển thị trong list
+    durationMs: number;
+    module: number; // require("../../../../assets/music/dev-01.m4a")
+    color: string; // artwork placeholder
+  };
+
+  export const MUSIC_CATALOG: readonly MusicTrack[];
+  ```
+
+- Chọn track:
+  1. `Asset.fromModule(track.module).downloadAsync()`.
+  2. Copy file đã resolve vào draft directory thành `music.m4a` bằng
+     `expo-file-system`.
+  3. Lưu `{ trackId, name, path, durationMs, volume }` vào draft.
+- Preview và export đều dùng file copy trong draft, không đọc asset bundle
+  trực tiếp; nhờ vậy preview khớp export và draft cũ không hỏng khi catalog đổi.
+- Catalog thay đổi sau này: draft cũ vẫn dùng file local; nếu file mất thì bỏ
+  track + warning như §9.4.
+- Không search, không category, không download remote, không waveform.
+- Bản quyền: track trong catalog là asset dev-only; trước production phải thay
+  bằng nhạc có license rõ ràng hoặc chuyển sang catalog remote. Không ship nhạc
+  vi phạm bản quyền.
+
+### 8.3 Recording voice-over
 
 - `expo-audio` recording preset high quality; output `.m4a`.
 - Permission: `AudioModule.requestRecordingPermissionsAsync()`.
@@ -727,7 +766,7 @@ allowsRecording: true })`.
   - Không bật background audio mode.
 - Test tai nghe, loa ngoài, Bluetooth; test interruption (cuộc gọi).
 
-### 8.3 Export audio
+### 8.4 Export audio
 
 - Composition items:
   - Video item `audio: originalVolume > 0 ? { volume } : false`.
@@ -737,7 +776,7 @@ allowsRecording: true })`.
 - Nếu không có audio item nào: export video silent; không set audio options.
 - Output phải có audio track nếu có ít nhất một track volume > 0.
 
-### 8.4 Audio acceptance gate
+### 8.5 Audio acceptance gate
 
 Thư viện beta.4 **chưa qualify audible output và A/V sync**. Gate bắt buộc trên
 thiết bị thật:
@@ -764,7 +803,7 @@ Kết quả:
 ```
 <documentDirectory>/video-drafts/<userKey>/<draftId>/
   source.<ext>
-  music.<ext>
+  music.m4a
   voice.m4a
   cover.jpg
   draft.json
@@ -793,7 +832,8 @@ Kết quả:
 - `cover`: timeMs.
 - `fit`: `cover` | `contain`.
 - `overlays`: text[], stickers[], drawing.
-- `audio`: originalVolume, music { path, name, durationMs, volume } | null,
+- `audio`: originalVolume,
+  music { trackId, name, path, durationMs, volume } | null,
   voice { path, durationMs, volume } | null.
 - `caption`: string.
 - `export`: { status, path, width, height, durationMs, fileSize,
@@ -885,8 +925,9 @@ const composition: VideoComposition = {
 };
 ```
 
-- `musicItems`: lặp file nhạc đến hết `composition.duration`; mỗi item
-  `startTime: 0`, `duration: min(musicDuration, remaining)`, tối đa 8 item.
+- `musicItems`: lặp file nhạc đã copy trong draft đến hết
+  `composition.duration`; mỗi item `startTime: 0`,
+  `duration: min(musicDuration, remaining)`, tối đa 8 item.
 - `voiceItem`: `compositionStartTime: 0`, `startTime: 0`,
   `duration: min(voiceDuration, composition.duration)`.
 - `lazyDecoders: true` vì chỉ một video item; không cần giữ decoder lâu.
@@ -1237,7 +1278,7 @@ pnpm add --save-exact react-native-reanimated@4.5.3 react-native-worklets@0.11.3
 pnpm add --save-exact react-native-skia@3.7.4 react-native-webgpu@0.19.0
 pnpm add --save-exact react-native-skia-webgpu-video@0.1.0-beta.4
 pnpm exec expo install expo-camera expo-build-properties expo-file-system \
-  expo-document-picker expo-keep-awake
+  expo-asset expo-keep-awake
 ```
 
 - Không cài `@shopify/react-native-skia`; engine peer dùng `react-native-skia`.
@@ -1479,7 +1520,9 @@ pnpm eas:ios:dev
 - Upload dùng HTTPS; không tắt ATS/cleartext.
 - Không yêu cầu quyền thừa: photo library chỉ khi picker cần; camera/mic chỉ
   khi vào Capture.
-- Music: user chịu trách nhiệm bản quyền; hiển thị note ngắn trong Audio sheet.
+- Music: catalog bundled là asset dev-only; trước release thay bằng nhạc có
+  license rõ ràng hoặc catalog remote. Không upload track nhạc riêng; chỉ ghép
+  vào MP4.
 - Draft là dữ liệu nhạy cảm: thêm "Delete all my drafts" trong Drafts.
 - Không backup draft lên cloud nếu tránh được; nếu không, document directory
   vẫn được OS backup — ghi nhận risk.
@@ -1497,6 +1540,7 @@ Thêm vào `src/shared/analytics/events.ts`:
 | `video_source_selected`    | Có source hợp lệ          | sourceKind, durationBucket, resolutionBucket     |
 | `video_trim_committed`     | Rời Trim                  | durationBucket                                   |
 | `video_overlay_added`      | Thêm text/sticker/stroke  | kind                                             |
+| `video_music_selected`     | Chọn track trong catalog  | trackId                                          |
 | `video_export_started`     | Bắt đầu export            | durationBucket, overlayCount, hasMusic, hasVoice |
 | `video_export_succeeded`   | Export xong               | durationBucket, elapsedBucket, outputSizeBucket  |
 | `video_export_failed`      | Export lỗi                | errorCode, stage                                 |
@@ -1523,6 +1567,10 @@ Thêm vào `src/shared/analytics/events.ts`:
   - time mapping đúng,
   - music loop đúng, không vượt duration,
   - voice clamp.
+- `music-catalog`:
+  - id unique, duration > 0, track count = 10,
+  - `Asset.fromModule` resolve và copy đúng vào draft,
+  - draft thiếu file nhạc -> bỏ track + warning.
 - `overlay-renderer` pure geometry:
   - normalized -> pixel,
   - hit-test với translate/scale/rotate,
@@ -1551,7 +1599,8 @@ Thêm vào `src/shared/analytics/events.ts`:
 - Capture: permission states, timer, max 60, mic denied.
 - Trim: min/max, snap, cover sheet, thumbnails stale.
 - Edit: add/move/scale/rotate text/sticker; draw; undo/redo; fit toggle.
-- Audio: volume, pick, record permission, re-record.
+- Audio: catalog list, preview, select/change/remove, volume, record permission,
+  re-record.
 - Publish: offline, export states, retry, cancel.
 - Drafts: empty, list, missing media, delete.
 - Không snapshot canvas pixel; mock engine hook.
@@ -1592,7 +1641,7 @@ Thêm vào `src/shared/analytics/events.ts`:
 1. Quay 60 giây 1080p; preview mượt; stop đúng 60.
 2. Chọn video 4K ngang; trim 37 giây; fit cover/contain; không crash.
 3. Text tiếng Việt + emoji; sticker; vẽ; undo/redo 20 lần.
-4. Original + music + voice; nghe rõ; drift < 100 ms tại 60 giây.
+4. Original + music chọn từ catalog + voice; nghe rõ; drift < 100 ms tại 60 giây.
 5. Export; file 1080×1920, 30 fps, H.264, audio đúng; mở bằng player ngoài.
 6. Cover đúng frame; feed poster không nháy; video 9:16.
 7. Kill app giữa các bước; resume đúng; không mất overlay.
@@ -1652,7 +1701,7 @@ Thêm vào `src/shared/analytics/events.ts`:
 | Native build phức tạp (Dawn/Node)             | Trung bình | Dev build; EAS; document; Phase 0                              |
 | Expo SDK 57 vs Skia 3 lệch version chính thức | Trung bình | Dev build; expo-doctor; test; upgrade sau                      |
 | React Compiler phá worklet                    | Trung bình | "use no memo" nếu cần; test production build                   |
-| Font/sticker license                          | Trung bình | OFL/CC0 assets; ghi license file                               |
+| Font/sticker/music license                    | Trung bình | OFL/CC0 assets; music dev-only thay trước release; ghi license |
 | Text tiếng Việt/emoji tofu                    | Trung bình | Font coverage test; system fallback                            |
 | Upload 100 MB timeout/proxy                   | Cao        | Backend requirement; 8 Mbps; timeout 10m; retry manual         |
 | Duplicate post khi response mất               | Trung bình | Idempotency-Key; backend confirm                               |
@@ -1673,7 +1722,7 @@ Các mục sau **không làm V1**; không thêm code path nửa vời:
 - Timed overlay/keyframe/animation.
 - Filter/LUT/beauty/background removal.
 - Auto caption/speech-to-text/lyric.
-- Music catalog, waveform, beat sync, ducking/fade.
+- Remote music catalog/search, waveform, beat sync, ducking/fade.
 - Story 24h.
 - Cloud draft/sync.
 - Background/resumable upload; offline publish; outbox video.
@@ -1751,9 +1800,10 @@ Các mục sau **không làm V1**; không thêm code path nửa vời:
   "audio": {
     "originalVolume": 1,
     "music": {
+      "trackId": "dev-01",
+      "name": "Golden Hour (dev)",
       "path": "file:///.../music.m4a",
-      "name": "track.m4a",
-      "durationMs": 180000,
+      "durationMs": 24000,
       "volume": 0.5
     },
     "voice": {
@@ -1780,20 +1830,20 @@ Các mục sau **không làm V1**; không thêm code path nửa vời:
 
 ## Phụ lục B — Test IDs
 
-| Screen         | Test IDs                                                                                                                                    |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| Create menu    | `create-menu-screen`, `create-menu-video`, `create-menu-post`, `create-menu-drafts`                                                         |
-| Composer shell | `video-composer-screen`, `video-unsupported`                                                                                                |
-| Capture        | `video-capture-view`, `video-record-button`, `video-library-button`, `video-flash-button`, `video-flip-button`                              |
-| Trim           | `video-trim-handle-start`, `video-trim-handle-end`, `video-cover-button`, `video-play-toggle`, `video-mute-toggle`                          |
-| Edit           | `video-stage`, `video-tool-text`, `video-tool-sticker`, `video-tool-draw`, `video-tool-audio`, `video-tool-fit`, `video-undo`, `video-redo` |
-| Text           | `video-text-input`, `video-text-done`                                                                                                       |
-| Sticker        | `video-sticker-sheet`, `video-sticker-<id>`                                                                                                 |
-| Draw           | `video-draw-canvas`, `video-draw-color`, `video-draw-width`, `video-draw-clear`                                                             |
-| Audio          | `video-audio-original-volume`, `video-music-pick`, `video-voice-record`                                                                     |
-| Publish        | `video-publish-caption`, `video-publish-button`, `video-export-progress`, `video-cover-change`                                              |
-| Drafts         | `video-drafts-screen`, `video-draft-row-<id>`                                                                                               |
-| Feed           | `post-video-<id>` (giữ nguyên), `video-toggle-<id>`, `video-mute-<id>`                                                                      |
+| Screen         | Test IDs                                                                                                                                       |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| Create menu    | `create-menu-screen`, `create-menu-video`, `create-menu-post`, `create-menu-drafts`                                                            |
+| Composer shell | `video-composer-screen`, `video-unsupported`                                                                                                   |
+| Capture        | `video-capture-view`, `video-record-button`, `video-library-button`, `video-flash-button`, `video-flip-button`                                 |
+| Trim           | `video-trim-handle-start`, `video-trim-handle-end`, `video-cover-button`, `video-play-toggle`, `video-mute-toggle`                             |
+| Edit           | `video-stage`, `video-tool-text`, `video-tool-sticker`, `video-tool-draw`, `video-tool-audio`, `video-tool-fit`, `video-undo`, `video-redo`    |
+| Text           | `video-text-input`, `video-text-done`                                                                                                          |
+| Sticker        | `video-sticker-sheet`, `video-sticker-<id>`                                                                                                    |
+| Draw           | `video-draw-canvas`, `video-draw-color`, `video-draw-width`, `video-draw-clear`                                                                |
+| Audio          | `video-audio-original-volume`, `video-music-list`, `video-music-track-<id>`, `video-music-preview`, `video-music-remove`, `video-voice-record` |
+| Publish        | `video-publish-caption`, `video-publish-button`, `video-export-progress`, `video-cover-change`                                                 |
+| Drafts         | `video-drafts-screen`, `video-draft-row-<id>`                                                                                                  |
+| Feed           | `post-video-<id>` (giữ nguyên), `video-toggle-<id>`, `video-mute-<id>`                                                                         |
 
 ---
 
@@ -1825,6 +1875,7 @@ src/features/video-composer/
     use-publish-video.ts
   lib/
     composition.ts
+    music-catalog.ts
     overlay-renderer.ts
     overlay-assets.ts
     overlay-assets.generated.ts
@@ -1858,6 +1909,7 @@ scripts/verify-skia-patch.mjs
 patches/react-native-skia@3.7.4.patch
 assets/overlay/fonts/*
 assets/overlay/stickers/*
+assets/music/*
 ```
 
 ---
@@ -1868,7 +1920,7 @@ assets/overlay/stickers/*
 - Expo SDK 57 Video: https://docs.expo.dev/versions/v57.0.0/sdk/video/
 - Expo SDK 57 Build Properties: https://docs.expo.dev/versions/v57.0.0/sdk/build-properties/
 - Expo SDK 57 FileSystem: https://docs.expo.dev/versions/v57.0.0/sdk/filesystem/
-- Expo SDK 57 DocumentPicker: https://docs.expo.dev/versions/v57.0.0/sdk/document-picker/
+- Expo SDK 57 Asset: https://docs.expo.dev/versions/v57.0.0/sdk/asset/
 - Engine repo: https://github.com/batical/react-native-skia-webgpu-video
 - Engine npm: https://www.npmjs.com/package/react-native-skia-webgpu-video
 - React Native Skia: https://shopify.github.io/react-native-skia/
