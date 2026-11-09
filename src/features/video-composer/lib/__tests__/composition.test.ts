@@ -17,6 +17,8 @@ import {
   createDrawFrame,
   durationBucket,
   elapsedBucket,
+  hasAudibleAudio,
+  resolveExportAudio,
   resolveVideoMemoryBudget,
   sizeBucket,
   toEnginePath,
@@ -159,6 +161,55 @@ describe("buildComposition", () => {
         audio: SILENT_AUDIO,
       }),
     ).toThrow(VideoComposerError);
+  });
+});
+
+describe("hasAudibleAudio", () => {
+  it("detects original, music, and voice tracks", () => {
+    expect(hasAudibleAudio(audio())).toBe(false);
+    expect(hasAudibleAudio(audio({ originalVolume: 0.1 }))).toBe(true);
+    expect(
+      hasAudibleAudio(
+        audio({
+          music: {
+            trackId: "soft",
+            name: "Soft",
+            path: "/data/music.m4a",
+            durationMs: 12_000,
+            volume: 0.8,
+          },
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      hasAudibleAudio(
+        audio({
+          voice: { path: "/data/voice.m4a", durationMs: 12_000, volume: 1 },
+        }),
+      ),
+    ).toBe(true);
+  });
+
+  it("treats zero-volume or empty tracks as silent", () => {
+    expect(
+      hasAudibleAudio(
+        audio({
+          music: {
+            trackId: "soft",
+            name: "Soft",
+            path: "/data/music.m4a",
+            durationMs: 12_000,
+            volume: 0,
+          },
+          voice: { path: "/data/voice.m4a", durationMs: 12_000, volume: 0 },
+        }),
+      ),
+    ).toBe(false);
+  });
+
+  it("keeps the multi-track resolve split available for the gate fallback", () => {
+    const input = audio({ originalVolume: 0.5 });
+    expect(resolveExportAudio(input)).toBe(input);
   });
 });
 

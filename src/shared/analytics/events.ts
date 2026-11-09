@@ -23,6 +23,7 @@ export const ANALYTICS_EVENTS = {
   videoExportSucceeded: "video_export_succeeded",
   videoExportFailed: "video_export_failed",
   videoExportCancelled: "video_export_cancelled",
+  videoMusicSelected: "video_music_selected",
 } as const;
 
 export type AnalyticsEventName =

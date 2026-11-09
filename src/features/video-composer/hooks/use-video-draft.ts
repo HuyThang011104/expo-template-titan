@@ -21,6 +21,7 @@ import type { CreateVideoDraftInput } from "../lib/draft-schema";
 import {
   createVideoDraftStore,
   expoDraftFileSystem,
+  type VideoDraftLoadResult,
   type VideoDraftStore,
 } from "../lib/draft-store";
 import {
@@ -48,6 +49,37 @@ export type CreateVideoDraftStateInput = Omit<
   "userId"
 >;
 
+type LoadedDraft = {
+  draft: VideoDraft;
+  audioRemoved: boolean;
+};
+
+/**
+ * A sandbox reset or manual file deletion can leave a music/voice reference
+ * pointing at nothing. Drop that track (spec §9.4) and tell the editor so it
+ * can warn; the draft JSON is rewritten without the dead reference.
+ */
+function dropMissingAudio(
+  result: VideoDraftLoadResult,
+  now: () => Date,
+): LoadedDraft {
+  if (!result.musicMissing && !result.voiceMissing) {
+    return { draft: result.draft, audioRemoved: false };
+  }
+  return {
+    draft: {
+      ...result.draft,
+      updatedAt: now().toISOString(),
+      audio: {
+        ...result.draft.audio,
+        music: result.musicMissing ? null : result.draft.audio.music,
+        voice: result.voiceMissing ? null : result.draft.audio.voice,
+      },
+    },
+    audioRemoved: true,
+  };
+}
+
 export type UseVideoDraftOptions = {
   userId: string;
   draftId?: string;
@@ -60,6 +92,8 @@ export type UseVideoDraftResult = {
   loading: boolean;
   error: VideoComposerError | null;
   saveError: VideoComposerError | null;
+  /** A music/voice file was missing and the track was dropped (spec §9.4). */
+  audioWarning: boolean;
   load: (draftId: string) => Promise<VideoDraft>;
   create: (input: CreateVideoDraftStateInput) => Promise<VideoDraft>;
   update: (updater: (draft: VideoDraft) => VideoDraft) => void;
@@ -83,6 +117,7 @@ export function useVideoDraft({
   const [loading, setLoading] = useState(draftId !== undefined);
   const [error, setError] = useState<VideoComposerError | null>(null);
   const [saveError, setSaveError] = useState<VideoComposerError | null>(null);
+  const [audioWarning, setAudioWarning] = useState(false);
 
   const draftRef = useRef<VideoDraft | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -131,15 +166,32 @@ export function useVideoDraft({
     await writeNow();
   }, [writeNow]);
 
+  const readDraft = useCallback(
+    async (nextDraftId: string): Promise<LoadedDraft> => {
+      const opened = await storeRef.openDraft(userId, nextDraftId);
+      const loaded = dropMissingAudio(opened, () => new Date());
+      if (loaded.audioRemoved) {
+        try {
+          await storeRef.saveDraft(loaded.draft);
+        } catch {
+          // The in-memory draft stays usable even if the cleanup save fails.
+        }
+      }
+      return loaded;
+    },
+    [storeRef, userId],
+  );
+
   const load = useCallback(
     async (nextDraftId: string): Promise<VideoDraft> => {
       setLoading(true);
       setError(null);
       try {
-        const loaded = await storeRef.loadDraft(userId, nextDraftId);
-        draftRef.current = loaded;
-        setDraftState(loaded);
-        return loaded;
+        const loaded = await readDraft(nextDraftId);
+        draftRef.current = loaded.draft;
+        setDraftState(loaded.draft);
+        setAudioWarning(loaded.audioRemoved);
+        return loaded.draft;
       } catch (loadFailure) {
         const typed = asVideoComposerError(loadFailure, "DRAFT_INVALID");
         setError(typed);
@@ -148,7 +200,7 @@ export function useVideoDraft({
         setLoading(false);
       }
     },
-    [storeRef, userId],
+    [readDraft],
   );
 
   useEffect(() => {
@@ -164,10 +216,11 @@ export function useVideoDraft({
       setError(null);
 
       try {
-        const loaded = await storeRef.loadDraft(userId, draftId);
+        const loaded = await readDraft(draftId);
         if (cancelled) return;
-        draftRef.current = loaded;
-        setDraftState(loaded);
+        draftRef.current = loaded.draft;
+        setDraftState(loaded.draft);
+        setAudioWarning(loaded.audioRemoved);
       } catch (loadFailure) {
         if (!cancelled) {
           setError(asVideoComposerError(loadFailure, "DRAFT_INVALID"));
@@ -180,7 +233,7 @@ export function useVideoDraft({
     return () => {
       cancelled = true;
     };
-  }, [draftId, storeRef, userId]);
+  }, [draftId, readDraft]);
 
   const create = useCallback(
     async (input: CreateVideoDraftStateInput): Promise<VideoDraft> => {
@@ -188,6 +241,7 @@ export function useVideoDraft({
       const created = await storeRef.createDraft({ ...input, userId });
       draftRef.current = created;
       setDraftState(created);
+      setAudioWarning(false);
       return created;
     },
     [storeRef, userId],
@@ -258,6 +312,7 @@ export function useVideoDraft({
     }
     draftRef.current = null;
     setDraftState(null);
+    setAudioWarning(false);
   }, [storeRef, userId]);
 
   const clearSaveError = useCallback(() => setSaveError(null), []);
@@ -290,6 +345,7 @@ export function useVideoDraft({
     loading,
     error,
     saveError,
+    audioWarning,
     load,
     create,
     update,

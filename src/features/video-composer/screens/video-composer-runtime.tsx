@@ -122,6 +122,7 @@ function VideoComposerRuntimeInner({
     loading,
     error,
     saveError,
+    audioWarning,
     create,
     update,
     changeStep,
@@ -370,6 +371,7 @@ function VideoComposerRuntimeInner({
         onNext={() => setShowExport(true)}
         onClose={handleClose}
         saveErrorMessage={saveError?.message ?? null}
+        audioWarning={audioWarning}
       />
     );
   }

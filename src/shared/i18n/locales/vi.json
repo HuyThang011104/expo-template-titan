@@ -165,5 +165,39 @@
     "width": "Độ dày nét",
     "clear": "Xóa hình vẽ",
     "done": "Xong nét vẽ"
+  },
+  "videoAudio": {
+    "title": "Âm thanh",
+    "unavailable": "Bản dựng này chưa hỗ trợ trộn âm thanh.",
+    "original": "Âm thanh gốc",
+    "noOriginal": "Đoạn video này không có âm thanh.",
+    "music": "Nhạc",
+    "musicHint": "Nhạc có sẵn trong ứng dụng",
+    "adding": "Đang thêm…",
+    "preview": "Nghe thử",
+    "stopPreview": "Dừng nghe",
+    "remove": "Xóa",
+    "musicVolume": "Âm lượng nhạc",
+    "voice": "Lồng tiếng",
+    "maxDuration": "Tối đa",
+    "getReady": "Chuẩn bị…",
+    "stopRecording": "Dừng",
+    "recorded": "Đã thu",
+    "reRecord": "Thu lại",
+    "delete": "Xóa",
+    "voiceVolume": "Âm lượng lồng tiếng",
+    "record": "Thu lồng tiếng",
+    "clipWarning": "Tổng âm lượng vượt 100%. Âm thanh xuất ra có thể bị méo.",
+    "done": "Xong",
+    "missingFile": "Một số tệp âm thanh bị thiếu và đã được gỡ khỏi bản nháp.",
+    "errors": {
+      "MUSIC_COPY_FAILED": "Không thêm được bản nhạc này.",
+      "VOICE_RECORD_FAILED": "Không lưu được bản lồng tiếng.",
+      "VOICE_PERMISSION_DENIED": "Cần quyền micro để thu âm.",
+      "VOICE_TOO_SHORT": "Bản lồng tiếng quá ngắn.",
+      "DEFAULT": "Đã xảy ra lỗi âm thanh."
+    },
+    "increase": "Tăng",
+    "decrease": "Giảm"
   }
 }

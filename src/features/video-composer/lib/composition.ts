@@ -1,10 +1,9 @@
 /**
  * Export composition and drawing (VC1.6, spec §10).
  *
- * VC1.6 exports a silent 1080×1920 H.264 MP4: there are no overlays yet and
- * the Phase 1 audio gate lands in VC3.3. `buildComposition` already models the
- * original/music/voice tracks per §10.1 so VC3.1/VC3.3 only switch the audio
- * input; the export runtime below passes `SILENT_AUDIO`.
+ * `buildComposition` models the original/music/voice tracks per §10.1.
+ * Phase 1 exported silent (`SILENT_AUDIO`); VC3.3 passes the draft audio and
+ * only enables the audio encoder options when at least one track is audible.
  *
  * The draw function is pure: it never captures React state or Skia objects.
  * Preview and export share the same overlay draw pass (VC2.1/VC2.2).
@@ -26,6 +25,7 @@ import type {
   VideoDraftTrim,
   VideoFit,
 } from "../types";
+import { MUSIC_MAX_LOOPS, VIDEO_MULTITRACK_AUDIO } from "./audio-config";
 import { VideoComposerError } from "./errors";
 import { VIDEO_LIMITS } from "./limits";
 import {
@@ -43,15 +43,40 @@ export const EXPORT_AUDIO_SAMPLE_RATE = 44_100;
 export const EXPORT_AUDIO_CHANNEL_COUNT = 2;
 export const EXPORT_COVER_QUALITY = 0.85;
 export const EXPORT_COVER_MAX_BYTES = 500 * 1024;
-export const MUSIC_MAX_LOOPS = 8;
 export const EXPORT_MAX_LONG_SIDE = 1920;
 
-/** Phase 1 exports are silent until the VC3.3 audio gate. */
+/** Explicit silent input for muted previews and the VC1.6 export tests. */
 export const SILENT_AUDIO: VideoDraftAudio = {
   originalVolume: 0,
   music: null,
   voice: null,
 };
+
+/**
+ * Applies the local `VIDEO_MULTITRACK_AUDIO` kill switch. When the gate fails,
+ * original audio still ships but music/voice are excluded from preview/export.
+ */
+export function resolveExportAudio(audio: VideoDraftAudio): VideoDraftAudio {
+  if (VIDEO_MULTITRACK_AUDIO) return audio;
+  return {
+    originalVolume: audio.originalVolume,
+    music: null,
+    voice: null,
+  };
+}
+
+/** True when at least one track would produce audible output (§8.4). */
+export function hasAudibleAudio(audio: VideoDraftAudio): boolean {
+  const resolved = resolveExportAudio(audio);
+  if (resolved.originalVolume > 0) return true;
+  if ((resolved.music?.volume ?? 0) > 0 && (resolved.music?.durationMs ?? 0) > 0) {
+    return true;
+  }
+  if ((resolved.voice?.volume ?? 0) > 0 && (resolved.voice?.durationMs ?? 0) > 0) {
+    return true;
+  }
+  return false;
+}
 
 const EPSILON = 1e-3;
 
@@ -69,8 +94,9 @@ function clampVolume(volume: number): number {
 export function buildComposition({
   sourcePath,
   trim,
-  audio,
+  audio: rawAudio,
 }: CompositionInput): VideoComposition {
+  const audio = resolveExportAudio(rawAudio);
   const duration = trimDurationMs(trim) / 1000;
   if (!(duration > 0)) {
     throw new VideoComposerError("EXPORT_FAILED", "Trim window is empty");

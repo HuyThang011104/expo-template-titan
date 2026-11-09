@@ -6,8 +6,9 @@
  * Cancel and app-background abort the engine, remove temp files, keep the
  * draft, and never leave a half-written export behind.
  *
- * Audio is silent in Phase 1; multi-track export is wired in VC3.3. Engine and
- * filesystem are injected so hook tests never touch a real device.
+ * VC3.3 mixes original/music/voice per the draft; audio encoder options are
+ * only set when at least one track is audible. Engine and filesystem are
+ * injected so hook tests never touch a real device.
  */
 
 import { requireOptionalNativeModule } from "expo";
@@ -32,13 +33,14 @@ import {
   EXPORT_COVER_MAX_BYTES,
   EXPORT_HEIGHT,
   EXPORT_WIDTH,
-  SILENT_AUDIO,
   assertExportFileSize,
   buildComposition,
   buildExportOptions,
   createDrawFrame,
   durationBucket,
   elapsedBucket,
+  hasAudibleAudio,
+  resolveExportAudio,
   resolveVideoMemoryBudget,
   sizeBucket,
   toEnginePath,
@@ -375,10 +377,12 @@ export function useExport(options: UseExportOptions): UseExportResult {
       await deleteIfExists(fs, currentPaths.exportTmp);
       await deleteIfExists(fs, currentPaths.coverTmp);
 
+      const exportAudio = resolveExportAudio(currentDraft.audio);
+      const includeAudio = hasAudibleAudio(exportAudio);
       const composition = buildComposition({
         sourcePath: currentDraft.source.path,
         trim: currentDraft.trim,
-        audio: SILENT_AUDIO,
+        audio: exportAudio,
       });
       const drawFrame = createDrawFrame(currentDraft.fit, {
         overlays: currentDraft.overlays,
@@ -388,10 +392,11 @@ export function useExport(options: UseExportOptions): UseExportResult {
           EXPORT_HEIGHT,
         ),
       });
-      // Phase 1 is silent; VC3.3 turns audio options on after the gate.
+      // Audio encoder options are set only when a track is actually audible,
+      // so an all-zero mix still produces a silent MP4 (spec §8.4).
       const exportOptions = buildExportOptions(
         toEnginePath(currentPaths.exportTmp),
-        false,
+        includeAudio,
       );
 
       await engine.exportVideoComposition({

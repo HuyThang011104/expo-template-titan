@@ -165,5 +165,39 @@
     "width": "Brush width",
     "clear": "Clear drawing",
     "done": "Finish drawing"
+  },
+  "videoAudio": {
+    "title": "Audio",
+    "unavailable": "Audio mixing isn't available in this build.",
+    "original": "Original audio",
+    "noOriginal": "This clip has no audio.",
+    "music": "Music",
+    "musicHint": "Bundled tracks",
+    "adding": "Adding…",
+    "preview": "Preview",
+    "stopPreview": "Stop preview",
+    "remove": "Remove",
+    "musicVolume": "Music volume",
+    "voice": "Voice-over",
+    "maxDuration": "Max",
+    "getReady": "Get ready…",
+    "stopRecording": "Stop",
+    "recorded": "Recorded",
+    "reRecord": "Re-record",
+    "delete": "Delete",
+    "voiceVolume": "Voice-over volume",
+    "record": "Record voice-over",
+    "clipWarning": "Volumes add up beyond 100%. The exported audio may clip.",
+    "done": "Done",
+    "missingFile": "Some audio files were missing and were removed from this draft.",
+    "errors": {
+      "MUSIC_COPY_FAILED": "Couldn't add that music track.",
+      "VOICE_RECORD_FAILED": "Couldn't save the voice-over.",
+      "VOICE_PERMISSION_DENIED": "Microphone access is needed to record.",
+      "VOICE_TOO_SHORT": "Voice-over is too short.",
+      "DEFAULT": "Something went wrong with the audio."
+    },
+    "increase": "Increase",
+    "decrease": "Decrease"
   }
 }

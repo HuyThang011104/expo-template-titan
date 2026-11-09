@@ -165,5 +165,39 @@
     "width": "Grosor",
     "clear": "Borrar dibujo",
     "done": "Terminar dibujo"
+  },
+  "videoAudio": {
+    "title": "Audio",
+    "unavailable": "La mezcla de audio no está disponible en esta versión.",
+    "original": "Audio original",
+    "noOriginal": "Este clip no tiene audio.",
+    "music": "Música",
+    "musicHint": "Pistas incluidas",
+    "adding": "Añadiendo…",
+    "preview": "Escuchar",
+    "stopPreview": "Detener",
+    "remove": "Quitar",
+    "musicVolume": "Volumen de música",
+    "voice": "Voz en off",
+    "maxDuration": "Máx.",
+    "getReady": "Prepárate…",
+    "stopRecording": "Detener",
+    "recorded": "Grabado",
+    "reRecord": "Volver a grabar",
+    "delete": "Eliminar",
+    "voiceVolume": "Volumen de la voz",
+    "record": "Grabar voz en off",
+    "clipWarning": "Los volúmenes superan el 100%. El audio exportado puede saturar.",
+    "done": "Listo",
+    "missingFile": "Faltaban algunos archivos de audio y se quitaron de este borrador.",
+    "errors": {
+      "MUSIC_COPY_FAILED": "No se pudo añadir esa pista.",
+      "VOICE_RECORD_FAILED": "No se pudo guardar la voz en off.",
+      "VOICE_PERMISSION_DENIED": "Se necesita acceso al micrófono para grabar.",
+      "VOICE_TOO_SHORT": "La voz en off es demasiado corta.",
+      "DEFAULT": "Algo falló con el audio."
+    },
+    "increase": "Aumentar",
+    "decrease": "Disminuir"
   }
 }

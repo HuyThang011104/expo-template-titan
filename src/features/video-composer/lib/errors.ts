@@ -17,7 +17,11 @@ export type VideoComposerErrorCode =
   | "EXPORT_FAILED"
   | "EXPORT_MEMORY"
   | "EXPORT_TOO_LARGE"
-  | "COVER_FAILED";
+  | "COVER_FAILED"
+  | "MUSIC_COPY_FAILED"
+  | "VOICE_RECORD_FAILED"
+  | "VOICE_PERMISSION_DENIED"
+  | "VOICE_TOO_SHORT";
 
 const DEFAULT_MESSAGES: Record<VideoComposerErrorCode, string> = {
   DRAFT_NOT_FOUND: "Draft not found",
@@ -34,6 +38,10 @@ const DEFAULT_MESSAGES: Record<VideoComposerErrorCode, string> = {
   EXPORT_MEMORY: "Not enough memory to finish the export",
   EXPORT_TOO_LARGE: "Exported video is too large",
   COVER_FAILED: "Couldn't create the cover image",
+  MUSIC_COPY_FAILED: "Couldn't add that music track",
+  VOICE_RECORD_FAILED: "Couldn't save the voice-over",
+  VOICE_PERMISSION_DENIED: "Microphone access is needed to record",
+  VOICE_TOO_SHORT: "Voice-over is too short",
 };
 
 export class VideoComposerError extends Error {

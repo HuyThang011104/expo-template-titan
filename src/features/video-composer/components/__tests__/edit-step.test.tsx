@@ -15,12 +15,53 @@ jest.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
 
+jest.mock("expo-audio", () => ({
+  RecordingPresets: { HIGH_QUALITY: {} },
+  setAudioModeAsync: jest.fn(async () => undefined),
+  useAudioPlayer: () => ({
+    play: jest.fn(),
+    pause: jest.fn(),
+    replace: jest.fn(),
+  }),
+  useAudioPlayerStatus: () => ({
+    playing: false,
+    didJustFinish: false,
+  }),
+  useAudioRecorder: () => ({
+    prepareToRecordAsync: jest.fn(),
+    record: jest.fn(),
+    stop: jest.fn(),
+    getStatus: () => ({ url: null, durationMillis: 0 }),
+    currentTime: 0,
+    uri: null,
+  }),
+  useAudioRecorderState: () => ({
+    durationMillis: 0,
+    isRecording: false,
+  }),
+}));
+
+jest.mock("../audio-sheet", () => {
+  const React = jest.requireActual<typeof import("react")>("react");
+  const { View } =
+    jest.requireActual<typeof import("react-native")>("react-native");
+  return {
+    AudioSheet: ({ visible }: { visible: boolean }) =>
+      visible ? React.createElement(View, { testID: "mock-audio-sheet" }) : null,
+  };
+});
+
 jest.mock("@/shared/lib/haptics", () => ({
   hapticLight: jest.fn(),
   hapticWarning: jest.fn(),
 }));
 
 jest.mock("../../lib/composition", () => ({
+  SILENT_AUDIO: {
+    originalVolume: 0,
+    music: null,
+    voice: null,
+  },
   buildComposition: jest.fn(() => ({ duration: 1, items: [] })),
   createPreviewDrawFrame: jest.fn(() => () => undefined),
 }));
@@ -198,6 +239,7 @@ async function renderEdit() {
 
 describe("EditStep", () => {
   it("renders the stage, 5 tools, and undo/redo", async () => {
+    const user = userEvent.setup();
     await renderEdit();
 
     expect(screen.getByTestId("video-stage")).toBeTruthy();
@@ -210,7 +252,10 @@ describe("EditStep", () => {
     expect(screen.getByTestId("video-redo")).toBeTruthy();
     expect(
       screen.getByTestId("video-tool-audio").props.accessibilityState,
-    ).toMatchObject({ disabled: true });
+    ).toMatchObject({ disabled: false });
+
+    await user.press(screen.getByTestId("video-tool-audio"));
+    expect(screen.getByTestId("mock-audio-sheet")).toBeTruthy();
   });
 
   it("adds a text layer through the sheet", async () => {

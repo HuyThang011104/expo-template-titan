@@ -7,7 +7,8 @@
  * when a gesture or sheet finishes.
  */
 
-import { useMemo, useState } from "react";
+import { Paths } from "expo-file-system";
+import { useEffect, useMemo, useState } from "react";
 import {
   Pressable,
   StyleSheet,
@@ -21,6 +22,7 @@ import { hapticLight, hapticWarning } from "@/shared/lib/haptics";
 import { Button, Icon, Text, useTheme } from "@/shared/ui";
 import type { IconName } from "@/shared/ui";
 
+import { AudioSheet } from "./audio-sheet";
 import { DrawCanvas } from "./draw-canvas";
 import { OverlayCanvas } from "./overlay-canvas";
 import { StickerSheet } from "./sticker-sheet";
@@ -29,7 +31,13 @@ import {
   TextEditorSheet,
 } from "./text-editor-sheet";
 import { useOverlayEditor } from "../hooks/use-overlay-editor";
+import { VIDEO_MULTITRACK_AUDIO } from "../lib/audio-config";
 import {
+  exitEditorAudioSession,
+  enterEditorAudioSession,
+} from "../lib/audio-session";
+import {
+  SILENT_AUDIO,
   buildComposition,
   createPreviewDrawFrame,
 } from "../lib/composition";
@@ -38,6 +46,7 @@ import {
   buildOverlayResources,
 } from "../lib/overlay-assets";
 import type { OverlayLimitCode } from "../lib/overlay-renderer";
+import { buildUserKey, draftPaths } from "../lib/paths";
 import type {
   VideoDraft,
   VideoDrawing,
@@ -56,6 +65,7 @@ export type EditStepProps = {
   onNext: () => void;
   onClose: () => void;
   saveErrorMessage?: string | null;
+  audioWarning?: boolean;
 };
 
 type TextSheetState =
@@ -92,6 +102,7 @@ export function EditStep({
   onNext,
   onClose,
   saveErrorMessage = null,
+  audioWarning = false,
 }: EditStepProps) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
@@ -119,18 +130,33 @@ export function EditStep({
   const [drawMode, setDrawMode] = useState(false);
   const [drawColor, setDrawColor] = useState(OVERLAY_DRAW_COLORS[0].hex);
   const [drawWidth, setDrawWidth] = useState(DRAW_WIDTHS[1]);
+  const [audioVisible, setAudioVisible] = useState(false);
+  const [recordingVoice, setRecordingVoice] = useState(false);
+
+  const paths = useMemo(
+    () => draftPaths(Paths.document.uri, buildUserKey(draft.userId), draft.id),
+    [draft.id, draft.userId],
+  );
+  const compositionDurationMs = draft.trim.endMs - draft.trim.startMs;
+
+  useEffect(() => {
+    void enterEditorAudioSession();
+    return () => {
+      void exitEditorAudioSession();
+    };
+  }, []);
 
   const composition = useMemo(() => {
     try {
       return buildComposition({
         sourcePath: draft.source.path,
         trim: draft.trim,
-        audio: draft.audio,
+        audio: recordingVoice ? SILENT_AUDIO : draft.audio,
       });
     } catch {
       return null;
     }
-  }, [draft.audio, draft.source.path, draft.trim]);
+  }, [draft.audio, draft.source.path, draft.trim, recordingVoice]);
 
   const resources = useMemo(
     () => buildOverlayResources(draft.overlays, stageWidth, stageHeight),
@@ -363,6 +389,22 @@ export function EditStep({
           </Text>
         </View>
       ) : null}
+      {audioWarning ? (
+        <View
+          style={[
+            styles.banner,
+            {
+              backgroundColor: theme.color.warningSoft,
+              borderRadius: theme.radius.md,
+            },
+          ]}
+          testID="video-audio-missing-warning"
+        >
+          <Text variant="caption" color="warning">
+            {t("videoAudio.missingFile")}
+          </Text>
+        </View>
+      ) : null}
 
       {drawMode ? (
         <View style={styles.toolbar} testID="video-draw-toolbar">
@@ -463,8 +505,16 @@ export function EditStep({
             icon="music"
             label={t("videoEdit.toolAudio")}
             testID="video-tool-audio"
-            onPress={() => undefined}
-            disabled
+            onPress={() => {
+              setDrawMode(false);
+              setAudioVisible(true);
+            }}
+            selected={
+              audioVisible ||
+              draft.audio.music !== null ||
+              draft.audio.voice !== null
+            }
+            disabled={!VIDEO_MULTITRACK_AUDIO}
           />
           <ToolButton
             icon="crop"
@@ -499,6 +549,18 @@ export function EditStep({
         onSelect={(stickerId) => {
           editor.addSticker(stickerId);
         }}
+      />
+
+      <AudioSheet
+        visible={audioVisible}
+        onClose={() => setAudioVisible(false)}
+        draft={draft}
+        durationMs={compositionDurationMs}
+        paths={paths}
+        onAudioChange={(audio) =>
+          update((current) => ({ ...current, audio }))
+        }
+        onRecordingChange={setRecordingVoice}
       />
     </View>
   );

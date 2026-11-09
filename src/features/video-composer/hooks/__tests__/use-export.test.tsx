@@ -232,7 +232,7 @@ describe("useExport", () => {
     jest.clearAllMocks();
   });
 
-  it("exports silently, moves the temp file, and saves a ready cover", async () => {
+  it("exports with original audio, moves the temp file, and saves a ready cover", async () => {
     const { options, files, engine, saveExport, paths } = setup();
     const { result } = await renderHook(() => useExport(options));
 
@@ -251,11 +251,13 @@ describe("useExport", () => {
 
     const args = (engine.exportVideoComposition as jest.Mock).mock
       .calls[0]?.[0] as ExportArguments;
-    expect(args.audioBitRate).toBeUndefined();
+    expect(args.audioBitRate).toBe(128_000);
+    expect(args.audioSampleRate).toBe(44_100);
+    expect(args.audioChannelCount).toBe(2);
     expect(args.videoComposition.items).toHaveLength(1);
     expect(args.videoComposition.items[0]).toMatchObject({
       id: "main",
-      audio: false,
+      audio: { volume: 1 },
       startTime: 5,
       duration: 10,
     });
@@ -271,6 +273,62 @@ describe("useExport", () => {
         createdAt: "2026-11-08T10:00:00.000Z",
       }),
     );
+  });
+
+  it("exports silent when no track is audible", async () => {
+    const silentDraft = {
+      ...createDraft(),
+      audio: { originalVolume: 0, music: null, voice: null },
+    };
+    const { options, engine } = setup({ draft: silentDraft });
+    const { result } = await renderHook(() => useExport(options));
+
+    await act(async () => {
+      await result.current.start();
+    });
+
+    expect(result.current.status).toBe("ready");
+    const args = (engine.exportVideoComposition as jest.Mock).mock
+      .calls[0]?.[0] as ExportArguments;
+    expect(args.audioBitRate).toBeUndefined();
+    expect(args.videoComposition.items[0]).toMatchObject({ audio: false });
+  });
+
+  it("includes mixed music and voice items when the audio gate is on", async () => {
+    const mixedDraft = {
+      ...createDraft(),
+      audio: {
+        originalVolume: 0.6,
+        music: {
+          trackId: "dev-01",
+          name: "Morning Light",
+          path: "/data/Documents/music.m4a",
+          durationMs: 12_000,
+          volume: 0.8,
+        },
+        voice: {
+          path: "/data/Documents/voice.m4a",
+          durationMs: 8_000,
+          volume: 1,
+        },
+      },
+    };
+    const { options, engine } = setup({ draft: mixedDraft });
+    const { result } = await renderHook(() => useExport(options));
+
+    await act(async () => {
+      await result.current.start();
+    });
+
+    const args = (engine.exportVideoComposition as jest.Mock).mock
+      .calls[0]?.[0] as ExportArguments;
+    expect(args.audioBitRate).toBe(128_000);
+    expect(args.videoComposition.items[0]).toMatchObject({
+      audio: { volume: 0.6 },
+    });
+    expect(
+      args.videoComposition.items.filter((item) => item.kind === "audio"),
+    ).toHaveLength(2);
   });
 
   it("blocks the export when free storage is below the guard", async () => {
