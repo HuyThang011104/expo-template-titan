@@ -108,5 +108,62 @@
     "drafts": "Borradores",
     "draftsSubtitle": "Continúa un borrador de video",
     "unavailableSubtitle": "Actualiza la app para usar video"
+  },
+  "videoEdit": {
+    "undo": "Deshacer",
+    "redo": "Rehacer",
+    "deleteLayer": "Eliminar capa",
+    "next": "Siguiente",
+    "toolText": "Texto",
+    "toolSticker": "Sticker",
+    "toolDraw": "Dibujar",
+    "toolAudio": "Audio",
+    "fitCover": "Ajuste: cubrir",
+    "fitContain": "Ajuste: contener",
+    "limits": {
+      "TEXT_LIMIT": "Puedes añadir hasta 20 capas de texto.",
+      "STICKER_LIMIT": "Puedes añadir hasta 20 stickers.",
+      "TEXT_TOO_LONG": "El texto se limita a 200 caracteres.",
+      "DRAWING_STROKE_LIMIT": "Puedes dibujar hasta 100 trazos.",
+      "DRAWING_POINT_LIMIT": "Este trazo tiene demasiado detalle. Prueba uno más corto.",
+      "DRAWING_TOTAL_POINT_LIMIT": "El dibujo tiene demasiado detalle.",
+      "DEFAULT": "Ese cambio supera un límite de capas."
+    }
+  },
+  "videoText": {
+    "addTitle": "Añadir texto",
+    "editTitle": "Editar texto",
+    "done": "Listo",
+    "placeholder": "Añade texto",
+    "font": "Fuente",
+    "fontSans": "Sans",
+    "fontSerif": "Serif",
+    "fontMono": "Mono",
+    "color": "Color",
+    "color_white": "Blanco",
+    "color_black": "Negro",
+    "color_red": "Rojo",
+    "color_yellow": "Amarillo",
+    "color_green": "Verde",
+    "color_blue": "Azul",
+    "align": "Alineación",
+    "alignLeft": "Izquierda",
+    "alignCenter": "Centro",
+    "alignRight": "Derecha",
+    "background": "Fondo",
+    "backgroundOn": "Sí",
+    "backgroundOff": "No",
+    "opacity": "Opacidad"
+  },
+  "videoSticker": {
+    "title": "Stickers",
+    "pack_shapes": "Formas",
+    "pack_faces": "Caras",
+    "pack_marks": "Marcas"
+  },
+  "videoDraw": {
+    "width": "Grosor",
+    "clear": "Borrar dibujo",
+    "done": "Terminar dibujo"
   }
 }

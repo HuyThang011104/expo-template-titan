@@ -108,5 +108,62 @@
     "drafts": "Drafts",
     "draftsSubtitle": "Continue a video draft",
     "unavailableSubtitle": "Update the app to use video"
+  },
+  "videoEdit": {
+    "undo": "Undo",
+    "redo": "Redo",
+    "deleteLayer": "Delete layer",
+    "next": "Next",
+    "toolText": "Text",
+    "toolSticker": "Sticker",
+    "toolDraw": "Draw",
+    "toolAudio": "Audio",
+    "fitCover": "Fit: cover",
+    "fitContain": "Fit: contain",
+    "limits": {
+      "TEXT_LIMIT": "You can add up to 20 text layers.",
+      "STICKER_LIMIT": "You can add up to 20 stickers.",
+      "TEXT_TOO_LONG": "Text is limited to 200 characters.",
+      "DRAWING_STROKE_LIMIT": "You can draw up to 100 strokes.",
+      "DRAWING_POINT_LIMIT": "This stroke is too detailed. Try a shorter stroke.",
+      "DRAWING_TOTAL_POINT_LIMIT": "The drawing is too detailed.",
+      "DEFAULT": "That change would exceed an overlay limit."
+    }
+  },
+  "videoText": {
+    "addTitle": "Add text",
+    "editTitle": "Edit text",
+    "done": "Done",
+    "placeholder": "Add text",
+    "font": "Font",
+    "fontSans": "Sans",
+    "fontSerif": "Serif",
+    "fontMono": "Mono",
+    "color": "Color",
+    "color_white": "White",
+    "color_black": "Black",
+    "color_red": "Red",
+    "color_yellow": "Yellow",
+    "color_green": "Green",
+    "color_blue": "Blue",
+    "align": "Alignment",
+    "alignLeft": "Left",
+    "alignCenter": "Center",
+    "alignRight": "Right",
+    "background": "Background",
+    "backgroundOn": "On",
+    "backgroundOff": "Off",
+    "opacity": "Opacity"
+  },
+  "videoSticker": {
+    "title": "Stickers",
+    "pack_shapes": "Shapes",
+    "pack_faces": "Faces",
+    "pack_marks": "Marks"
+  },
+  "videoDraw": {
+    "width": "Brush width",
+    "clear": "Clear drawing",
+    "done": "Finish drawing"
   }
 }

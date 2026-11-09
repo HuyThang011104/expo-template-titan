@@ -90,6 +90,7 @@
     "contract:verify": "node scripts/verify-contract.mjs",
     "check:tokens": "node scripts/check-tokens.mjs",
     "verify:skia-patch": "node scripts/verify-skia-patch.mjs",
+    "generate:overlay-assets": "node scripts/generate-overlay-assets.mjs",
     "test": "jest --watchman=false --passWithNoTests",
     "prebuild": "expo prebuild",
     "sentry:sourcemaps": "sentry-expo-upload-sourcemaps dist",

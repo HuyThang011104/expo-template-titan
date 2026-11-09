@@ -47,6 +47,14 @@ export const iconNames = [
   "chevronRight",
   "chevronDown",
   "chevronUp",
+  "text",
+  "sticker",
+  "draw",
+  "music",
+  "crop",
+  "undo",
+  "redo",
+  "trash",
 ] as const;
 
 export type IconName = (typeof iconNames)[number];
@@ -101,4 +109,12 @@ export const iconMap = {
   chevronRight: { ios: "chevron.right", android: "chevron_right", web: "chevron_right" },
   chevronDown: { ios: "chevron.down", android: "keyboard_arrow_down", web: "keyboard_arrow_down" },
   chevronUp: { ios: "chevron.up", android: "keyboard_arrow_up", web: "keyboard_arrow_up" },
+  text: { ios: "textformat", android: "text_fields", web: "text_fields" },
+  sticker: { ios: "face.smiling", android: "emoji_emotions", web: "emoji_emotions" },
+  draw: { ios: "pencil.tip", android: "brush", web: "brush" },
+  music: { ios: "music.note", android: "music_note", web: "music_note" },
+  crop: { ios: "aspectratio", android: "crop_free", web: "crop_free" },
+  undo: { ios: "arrow.uturn.backward", android: "undo", web: "undo" },
+  redo: { ios: "arrow.uturn.forward", android: "redo", web: "redo" },
+  trash: { ios: "trash", android: "delete", web: "delete" },
 } as const satisfies Record<IconName, PlatformSymbol>;

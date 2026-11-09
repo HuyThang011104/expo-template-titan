@@ -108,5 +108,62 @@
     "drafts": "Bản nháp",
     "draftsSubtitle": "Tiếp tục bản nháp video",
     "unavailableSubtitle": "Cập nhật ứng dụng để dùng video"
+  },
+  "videoEdit": {
+    "undo": "Hoàn tác",
+    "redo": "Làm lại",
+    "deleteLayer": "Xóa lớp",
+    "next": "Tiếp",
+    "toolText": "Chữ",
+    "toolSticker": "Nhãn dán",
+    "toolDraw": "Vẽ",
+    "toolAudio": "Âm thanh",
+    "fitCover": "Khung: phủ kín",
+    "fitContain": "Khung: vừa",
+    "limits": {
+      "TEXT_LIMIT": "Chỉ được thêm tối đa 20 lớp chữ.",
+      "STICKER_LIMIT": "Chỉ được thêm tối đa 20 nhãn dán.",
+      "TEXT_TOO_LONG": "Chữ tối đa 200 ký tự.",
+      "DRAWING_STROKE_LIMIT": "Chỉ được vẽ tối đa 100 nét.",
+      "DRAWING_POINT_LIMIT": "Nét vẽ quá chi tiết. Hãy vẽ nét ngắn hơn.",
+      "DRAWING_TOTAL_POINT_LIMIT": "Hình vẽ quá chi tiết.",
+      "DEFAULT": "Thao tác này vượt giới hạn lớp phủ."
+    }
+  },
+  "videoText": {
+    "addTitle": "Thêm chữ",
+    "editTitle": "Sửa chữ",
+    "done": "Xong",
+    "placeholder": "Nhập chữ",
+    "font": "Phông",
+    "fontSans": "Sans",
+    "fontSerif": "Serif",
+    "fontMono": "Mono",
+    "color": "Màu",
+    "color_white": "Trắng",
+    "color_black": "Đen",
+    "color_red": "Đỏ",
+    "color_yellow": "Vàng",
+    "color_green": "Xanh lá",
+    "color_blue": "Xanh dương",
+    "align": "Căn lề",
+    "alignLeft": "Trái",
+    "alignCenter": "Giữa",
+    "alignRight": "Phải",
+    "background": "Nền",
+    "backgroundOn": "Bật",
+    "backgroundOff": "Tắt",
+    "opacity": "Độ mờ"
+  },
+  "videoSticker": {
+    "title": "Nhãn dán",
+    "pack_shapes": "Hình khối",
+    "pack_faces": "Mặt cười",
+    "pack_marks": "Ký hiệu"
+  },
+  "videoDraw": {
+    "width": "Độ dày nét",
+    "clear": "Xóa hình vẽ",
+    "done": "Xong nét vẽ"
   }
 }

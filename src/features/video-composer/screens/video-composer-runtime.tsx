@@ -25,6 +25,7 @@ import {
   CaptureStep,
   type CapturePermission,
 } from "../components/capture-step";
+import { EditStep } from "../components/edit-step";
 import { TrimStep } from "../components/trim-step";
 import { useExport } from "../hooks/use-export";
 import { useVideoDraft } from "../hooks/use-video-draft";
@@ -132,6 +133,7 @@ function VideoComposerRuntimeInner({
     draftId: params.draftId,
   });
   const [showCapture, setShowCapture] = useState(params.draftId === undefined);
+  const [showExport, setShowExport] = useState(false);
   const [busy, setBusy] = useState(false);
   const [ingestError, setIngestError] = useState<string | null>(null);
   const libraryOpenedRef = useRef(false);
@@ -306,7 +308,44 @@ function VideoComposerRuntimeInner({
   }
 
   if (draft && !showCapture) {
-    if (draft.lastStep !== "trim") {
+    if (draft.lastStep === "trim") {
+      return (
+        <View style={styles.root}>
+          <TrimStep
+            source={draft.source}
+            trim={draft.trim}
+            coverTimeMs={draft.cover.timeMs}
+            onTrimChange={(trim) => {
+              update((current) => ({ ...current, trim }));
+            }}
+            onCoverChange={(timeMs) => {
+              update((current) => ({ ...current, cover: { timeMs } }));
+            }}
+            onNext={() => changeStep("edit")}
+            onBack={() => setShowCapture(true)}
+            busy={busy}
+          />
+          {saveError ? (
+            <View
+              style={[
+                styles.banner,
+                {
+                  backgroundColor: theme.color.dangerSoft,
+                  borderRadius: theme.radius.md,
+                },
+              ]}
+              testID="video-draft-save-error"
+            >
+              <Text variant="caption" color="danger">
+                {saveError.message}
+              </Text>
+            </View>
+          ) : null}
+        </View>
+      );
+    }
+
+    if (showExport) {
       return (
         <ExportStep
           draft={draft}
@@ -314,45 +353,24 @@ function VideoComposerRuntimeInner({
           saveExport={saveExport}
           flush={flush}
           saveErrorMessage={saveError?.message ?? null}
-          onBack={() => changeStep("trim")}
+          onBack={() => setShowExport(false)}
           onClose={handleClose}
         />
       );
     }
 
     return (
-      <View style={styles.root}>
-        <TrimStep
-          source={draft.source}
-          trim={draft.trim}
-          coverTimeMs={draft.cover.timeMs}
-          onTrimChange={(trim) => {
-            update((current) => ({ ...current, trim }));
-          }}
-          onCoverChange={(timeMs) => {
-            update((current) => ({ ...current, cover: { timeMs } }));
-          }}
-          onNext={() => changeStep("edit")}
-          onBack={() => setShowCapture(true)}
-          busy={busy}
-        />
-        {saveError ? (
-          <View
-            style={[
-              styles.banner,
-              {
-                backgroundColor: theme.color.dangerSoft,
-                borderRadius: theme.radius.md,
-              },
-            ]}
-            testID="video-draft-save-error"
-          >
-            <Text variant="caption" color="danger">
-              {saveError.message}
-            </Text>
-          </View>
-        ) : null}
-      </View>
+      <EditStep
+        draft={draft}
+        update={update}
+        onBack={() => {
+          setShowExport(false);
+          changeStep("trim");
+        }}
+        onNext={() => setShowExport(true)}
+        onClose={handleClose}
+        saveErrorMessage={saveError?.message ?? null}
+      />
     );
   }
 

@@ -7,7 +7,7 @@
  * input; the export runtime below passes `SILENT_AUDIO`.
  *
  * The draw function is pure: it never captures React state or Skia objects.
- * Preview and export both reuse it later (VC2.2).
+ * Preview and export share the same overlay draw pass (VC2.1/VC2.2).
  */
 
 import {
@@ -18,13 +18,20 @@ import {
   type VideoCompositionItem,
 } from "react-native-skia-webgpu-video";
 
+import type { SharedValue } from "react-native-reanimated";
+
 import type {
   VideoDraftAudio,
+  VideoDraftOverlays,
   VideoDraftTrim,
   VideoFit,
 } from "../types";
 import { VideoComposerError } from "./errors";
 import { VIDEO_LIMITS } from "./limits";
+import {
+  drawOverlays,
+  type OverlayDrawResources,
+} from "./overlay-renderer";
 import { trimDurationMs } from "./trim";
 
 export const EXPORT_WIDTH = 1080;
@@ -131,24 +138,58 @@ export function buildComposition({
   };
 }
 
+export type OverlayFrameSnapshot = {
+  overlays: VideoDraftOverlays;
+  resources: OverlayDrawResources;
+};
+
+function drawBaseFrame(
+  canvas: Parameters<FrameDrawer>[0]["canvas"],
+  frames: Parameters<FrameDrawer>[0]["frames"],
+  width: number,
+  height: number,
+  fit: VideoFit,
+): void {
+  "worklet";
+  // Opaque black fill; kept allocation-light and free of Skia host objects.
+  canvas.clear(new Float32Array([0, 0, 0, 1]));
+  const frame = frames.main;
+  if (frame) {
+    drawVideoFrame(canvas, frame, { x: 0, y: 0, width, height }, { fit });
+  }
+}
+
 /**
- * Pure frame drawer: black canvas, then the main video with the selected fit.
- * Overlay drawing is added in VC2.1/VC2.2 on top of this order.
+ * Pure frame drawer: black canvas, the main video with the selected fit, then
+ * the overlay pass. Export passes a plain JSON snapshot + prebuilt resources.
  */
-export function createDrawFrame(fit: VideoFit): FrameDrawer {
+export function createDrawFrame(
+  fit: VideoFit,
+  overlay?: OverlayFrameSnapshot | null,
+): FrameDrawer {
   return ({ canvas, frames, width, height }) => {
     "worklet";
-    // Opaque black fill; kept allocation-light and free of Skia host objects.
-    canvas.clear(new Float32Array([0, 0, 0, 1]));
-    const frame = frames.main;
-    if (frame) {
-      drawVideoFrame(
-        canvas,
-        frame,
-        { x: 0, y: 0, width, height },
-        { fit },
-      );
+    drawBaseFrame(canvas, frames, width, height, fit);
+    if (overlay) {
+      drawOverlays(canvas, overlay.overlays, overlay.resources, width, height);
     }
+  };
+}
+
+/**
+ * Preview drawer: reads the live overlay SharedValue so gestures redraw at
+ * vsync without rebuilding paragraphs or touching React state.
+ */
+export function createPreviewDrawFrame(options: {
+  fit: VideoFit;
+  resources: OverlayDrawResources;
+  liveOverlays: SharedValue<VideoDraftOverlays>;
+}): FrameDrawer {
+  const { fit, resources, liveOverlays } = options;
+  return ({ canvas, frames, width, height }) => {
+    "worklet";
+    drawBaseFrame(canvas, frames, width, height, fit);
+    drawOverlays(canvas, liveOverlays.value, resources, width, height);
   };
 }
 

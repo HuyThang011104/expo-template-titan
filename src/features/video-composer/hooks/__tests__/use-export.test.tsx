@@ -29,6 +29,19 @@ jest.mock("react-native-skia-webgpu-video", () => ({
   })),
 }));
 
+jest.mock("../../lib/overlay-assets", () => ({
+  buildOverlayResources: jest.fn(() => ({
+    width: 1080,
+    height: 1920,
+    shortSide: 1080,
+    text: {},
+    stickers: {},
+    drawing: null,
+    stickerPaint: {},
+    opacityPaint: {},
+  })),
+}));
+
 jest.mock("@/shared/analytics", () => ({
   ANALYTICS_EVENTS: {
     videoExportStarted: "video_export_started",

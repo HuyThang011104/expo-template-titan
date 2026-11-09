@@ -47,6 +47,7 @@ import {
   VideoComposerError,
   isVideoComposerError,
 } from "../lib/errors";
+import { buildOverlayResources } from "../lib/overlay-assets";
 import type { VideoDraftPaths } from "../lib/paths";
 import {
   assertStorageFor,
@@ -379,7 +380,14 @@ export function useExport(options: UseExportOptions): UseExportResult {
         trim: currentDraft.trim,
         audio: SILENT_AUDIO,
       });
-      const drawFrame = createDrawFrame(currentDraft.fit);
+      const drawFrame = createDrawFrame(currentDraft.fit, {
+        overlays: currentDraft.overlays,
+        resources: buildOverlayResources(
+          currentDraft.overlays,
+          EXPORT_WIDTH,
+          EXPORT_HEIGHT,
+        ),
+      });
       // Phase 1 is silent; VC3.3 turns audio options on after the gate.
       const exportOptions = buildExportOptions(
         toEnginePath(currentPaths.exportTmp),

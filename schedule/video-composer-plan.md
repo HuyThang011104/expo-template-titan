@@ -8,13 +8,15 @@
 | Trường | Giá trị |
 |---|---|
 | Spec | `docs/spec/video-composer.md` v1.1 Approved |
-| Trạng thái plan | P0 code landed (VC0.1–VC0.3) — chờ rebuild dev client + device gate |
+| Trạng thái plan | Phase 2 code landed (VC2.1–VC2.3) — chờ device gate WYSIWYG |
 | Ngày | 2026-11-08 |
 | Phạm vi | Video post dọc: capture/trim/overlay/audio/draft/export/publish/feed |
 | Liên quan | `docs/design-system.md`, `docs/feel-spec.md`, `AGENTS.md`, `schedule/f7b-video-backend-plan.md`, `architecture.md` |
 | Nền tảng | Expo SDK 57, RN 0.86.3, React 19.2.3, New Architecture, dev build, iOS 16.4+, Android API 28+ |
 | Không hỗ trợ | Web, Expo Go, simulator/emulator là môi trường nghiệm thu |
 
+> **Tiến độ Phase 2 (2026-11-09):** code VC2.1–VC2.3 đã landed: pure overlay model/geometry/draw dùng chung preview + export, asset registry base64 (3 font OFL + 3 pack × 8 sticker CC0), edit stage với text sheet/gesture/undo-redo/fit, sticker sheet và draw static. `typecheck`/`lint`/`lint:boundaries`/`check:tokens` xanh; `pnpm test` riêng `src/features/video-composer` 81/81 pass. **Chưa chạy:** device gate WYSIWYG (drag ≥ 50 fps, overlay preview/export lệch ≤ 1 px) — cần máy thật.
+>
 > **Tiến độ P0 (2026-11-08):** code VC0.1 (pin deps, patch Skia, verify script), VC0.2 (native config + MediaPipeline v2), VC0.3 (spike screen + dev route + capability gate) đã landed. `typecheck`/`lint`/`boundaries`/`tokens`/`verify:skia-patch` xanh. `pnpm test`: 554/557 pass; 3 test trong `post-owner-menu` + `post-body-link` fail sẵn do `@expo/ui` bottom sheet/act (tái hiện cả khi hạ reanimated/worklets về bản cũ — không do P0). **Chưa chạy:** `expo prebuild` + rebuild dev client iOS/Android và device gate VC0.3 — cần máy thật.
 
 ---
