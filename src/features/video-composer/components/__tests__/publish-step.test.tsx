@@ -62,6 +62,11 @@ jest.mock("expo-device", () => ({ totalMemory: 8 * 1024 ** 3 }));
 
 jest.mock("expo-keep-awake", () => ({ useKeepAwake: jest.fn() }));
 
+jest.mock("@/shared/lib/haptics", () => ({
+  hapticSuccess: jest.fn(),
+  hapticError: jest.fn(),
+}));
+
 jest.mock("expo-image", () => {
   const React = jest.requireActual<typeof import("react")>("react");
   const { View } =

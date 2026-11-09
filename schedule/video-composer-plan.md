@@ -8,13 +8,15 @@
 | Trường | Giá trị |
 |---|---|
 | Spec | `docs/spec/video-composer.md` v1.1 Approved |
-| Trạng thái plan | Phase 2 code landed (VC2.1–VC2.3) — chờ device gate WYSIWYG |
-| Ngày | 2026-11-08 |
+| Trạng thái plan | Phase 5 code landed (VC5.1–VC5.4) — chờ device gates |
+| Ngày | 2026-11-09 |
 | Phạm vi | Video post dọc: capture/trim/overlay/audio/draft/export/publish/feed |
 | Liên quan | `docs/design-system.md`, `docs/feel-spec.md`, `AGENTS.md`, `schedule/f7b-video-backend-plan.md`, `architecture.md` |
 | Nền tảng | Expo SDK 57, RN 0.86.3, React 19.2.3, New Architecture, dev build, iOS 16.4+, Android API 28+ |
 | Không hỗ trợ | Web, Expo Go, simulator/emulator là môi trường nghiệm thu |
 
+> **Tiến độ Phase 5 (2026-11-09):** code VC5.1–VC5.4 đã landed: a11y (stage label duration/overlay count, layer list chọn/xóa, trim handles `adjustable` ±100 ms, record label + elapsed, announce export/publish xong/lỗi, touch target 44), i18n en/vi/es + `formatClock` theo locale, haptics medium/success/error qua helper; preview memory tier (`configureVideoMemory` một lần/runtime + `maxLongSide` 1280/960) và analytics đủ event §17 (composer opened, source selected, trim committed, overlay added, draft saved/resumed) với bucket duration/resolution/age; logger redact thêm path/uri/url/caption; kill switch `video-upload` chặn deep-link composer; E2E flows `video-composer`/`video-drafts`/`video-permissions`, cập nhật `composer*` sang Create menu; xóa spike route + `features/video-composer/spike`. `typecheck`/`lint`/`lint:boundaries`/`check:tokens` xanh; `src/features/video-composer` 128/128 pass. **Chưa chạy:** device gate a11y (VoiceOver/TalkBack), perf/memory/binary size, device matrix, E2E trên máy thật. **Lưu ý:** `pnpm test` toàn repo vẫn fail do môi trường (`expo-splash-screen` → `NativeSourceCode.scriptURL` null) + 2 test `post-body-link` có sẵn, không do Phase 5.
+>
 > **Tiến độ Phase 4 (2026-11-09):** code VC4.1–VC4.3 đã landed: upload video (`uploadVideoMedia`, metadata multipart, timeout 10 phút, không auto-retry) + `createVideoPostRemote` (`Idempotency-Key`, `video` body, schema riêng) + publish orchestration cover → video → post với map lỗi §11.5; publish screen (export → upload, offline, retry, keep-awake, abort khi background, resume rule §9.4); drafts screen (list/resume/delete/delete-all, max 20, cleanup một lần/ngày lúc app start); `client.RequestOptions.signal` compose với timeout. `typecheck`/`lint`/`lint:boundaries`/`check:tokens` xanh; test mới (publish, upload-video, publish-step, drafts, cleanup, schema) 22/22 pass; toàn bộ `src/features/video-composer` 142/142 pass. **Chưa chạy:** device gate publish/upload thật + kill/resume sau upload — cần máy thật + backend. **Chưa làm:** VC4.4 contract sync (chờ backend chốt OpenAPI).
 >
 > **Tiến độ Phase 3 (2026-11-09):** code VC3.1–VC3.3 đã landed: catalog 10 track m4a dev-only (synthetic, CC0, `assets/music/LICENSE`), copy asset vào draft, audio sheet (original/music volume + preview, voice-over 3-2-1, audio session), export multi-track sau `VIDEO_MULTITRACK_AUDIO`, và bỏ music/voice + warning khi file mất. `typecheck`/`lint`/`lint:boundaries`/`check:tokens` xanh; 109 test `src/features/video-composer` pass. **Chưa chạy:** audio acceptance gate VC3.3 trên máy thật (drift < 100 ms, loa/tai nghe/Bluetooth, interrupt cuộc gọi) — cần device.

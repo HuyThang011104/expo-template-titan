@@ -57,7 +57,10 @@
     "selectedRange": "Đoạn clip đã chọn",
     "trimStart": "Điểm bắt đầu",
     "trimEnd": "Điểm kết thúc",
-    "playhead": "Đầu phát"
+    "playhead": "Đầu phát",
+    "coverFrame": "Khung ảnh bìa",
+    "increase": "Tăng",
+    "decrease": "Giảm"
   },
   "videoExport": {
     "title": "Xuất video",
@@ -120,6 +123,12 @@
     "toolAudio": "Âm thanh",
     "fitCover": "Khung: phủ kín",
     "fitContain": "Khung: vừa",
+    "stageLabel": "Xem trước video",
+    "stageSeconds": "giây",
+    "stageOverlays": "lớp phủ",
+    "layers": "Lớp",
+    "layerText": "Lớp chữ",
+    "layerSticker": "Lớp nhãn dán",
     "limits": {
       "TEXT_LIMIT": "Chỉ được thêm tối đa 20 lớp chữ.",
       "STICKER_LIMIT": "Chỉ được thêm tối đa 20 nhãn dán.",

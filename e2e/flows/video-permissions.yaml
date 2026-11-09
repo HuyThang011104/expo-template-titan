@@ -1,0 +1,54 @@
+# Maestro E2E — Create menu availability + capture permission entry (VC1.4/VC5.1).
+#
+# Covers the reachable, deterministic part of the permission matrix:
+# 1. Photo or text always remains available.
+# 2. Video is present (enabled when flag + engine are available).
+# 3. Entering Video surfaces the OS camera/microphone prompts.
+# 4. After granting, the capture stage and record control render.
+#
+# The denial branches (camera denied → Settings + library, microphone denied →
+# silent capture, both denied → library only) are covered by
+# `capture-step.test.tsx`. Maestro cannot revoke OS permissions mid-run, so the
+# full denial matrix stays on the manual device checklist (spec §18.5).
+#
+# Run locally: maestro test e2e/flows/video-permissions.yaml
+
+appId: com.example.titan.dev
+---
+- launchApp:
+    clearState: true
+- tapOn:
+    id: "sign-in-button"
+- extendedWaitUntil:
+    visible:
+      id: "feed-list"
+    timeout: 30000
+- tapOn: "Create"
+- extendedWaitUntil:
+    visible:
+      id: "create-menu-screen"
+    timeout: 15000
+- assertVisible:
+    id: "create-menu-post"
+- assertVisible:
+    id: "create-menu-video"
+- tapOn:
+    id: "create-menu-video"
+- runFlow:
+    when:
+      visible: "Allow"
+    commands:
+      - tapOn: "Allow"
+- runFlow:
+    when:
+      visible: "While using the app"
+    commands:
+      - tapOn: "While using the app"
+- extendedWaitUntil:
+    visible:
+      id: "video-capture-view"
+    timeout: 30000
+- assertVisible:
+    id: "video-record-button"
+- tapOn:
+    id: "video-capture-close"

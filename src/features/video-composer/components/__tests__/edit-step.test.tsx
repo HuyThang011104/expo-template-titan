@@ -15,6 +15,13 @@ jest.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
 
+jest.mock("expo-device", () => ({ totalMemory: 8 * 1024 ** 3 }));
+
+jest.mock("@/shared/analytics", () => ({
+  ANALYTICS_EVENTS: { videoOverlayAdded: "video_overlay_added" },
+  trackEvent: jest.fn(),
+}));
+
 jest.mock("expo-audio", () => ({
   RecordingPresets: { HIGH_QUALITY: {} },
   setAudioModeAsync: jest.fn(async () => undefined),
@@ -64,10 +71,13 @@ jest.mock("../../lib/composition", () => ({
   },
   buildComposition: jest.fn(() => ({ duration: 1, items: [] })),
   createPreviewDrawFrame: jest.fn(() => () => undefined),
+  ensureVideoMemoryConfigured: jest.fn(),
+  resolvePreviewMaxLongSide: jest.fn(() => 1280),
 }));
 
 jest.mock("../../lib/overlay-assets", () => ({
   OVERLAY_DRAW_COLORS: [{ id: "red", hex: "#f00" }],
+  getStickerAsset: jest.fn((id: string) => ({ id, name: "Heart" })),
   buildOverlayResources: jest.fn(() => ({
     width: 0,
     height: 0,

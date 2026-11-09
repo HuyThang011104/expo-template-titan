@@ -14,9 +14,15 @@ import { useKeepAwake } from "expo-keep-awake";
 import { Paths } from "expo-file-system";
 import * as Device from "expo-device";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import {
+  AccessibilityInfo,
+  Pressable,
+  StyleSheet,
+  View,
+} from "react-native";
 
 import { t } from "@/shared/i18n";
+import { hapticError, hapticSuccess } from "@/shared/lib/haptics";
 import { useIsOffline } from "@/shared/network/use-is-offline";
 import {
   Button,
@@ -30,6 +36,7 @@ import type { PublishError } from "../api/publish";
 import { useExport } from "../hooks/use-export";
 import { usePublishVideo } from "../hooks/use-publish-video";
 import type { VideoComposerError } from "../lib/errors";
+import { formatClock } from "../lib/format";
 import { buildUserKey, draftPaths } from "../lib/paths";
 import { trimDurationMs } from "../lib/trim";
 import type { VideoDraft, VideoDraftAudio, VideoDraftExport } from "../types";
@@ -50,13 +57,6 @@ export type PublishStepProps = {
   duplicateWarning?: boolean;
   fetchImpl?: typeof fetch;
 };
-
-function formatClock(ms: number): string {
-  const totalSeconds = Math.max(0, Math.floor(ms / 1000));
-  return `${String(Math.floor(totalSeconds / 60)).padStart(2, "0")}:${String(
-    totalSeconds % 60,
-  ).padStart(2, "0")}`;
-}
 
 function formatBytes(bytes: number): string {
   if (bytes <= 0) return "—";
@@ -150,6 +150,36 @@ export function PublishStep({
       onPublishFailed?.();
     }
   }, [onPublishFailed, publisher.status]);
+
+  // Screen-reader completion announcements + haptics (spec §15.1/§15.3).
+  const exportNoticeRef = useRef(exporter.status);
+  useEffect(() => {
+    if (exportNoticeRef.current === exporter.status) return;
+    exportNoticeRef.current = exporter.status;
+    if (exporter.status === "ready") {
+      void hapticSuccess();
+      AccessibilityInfo.announceForAccessibility(t("videoExport.readyTitle"));
+    } else if (exporter.status === "failed") {
+      void hapticError();
+      AccessibilityInfo.announceForAccessibility(
+        publishErrorMessage(exporter.error) ?? t("videoExport.errors.EXPORT_FAILED"),
+      );
+    }
+  }, [exporter.error, exporter.status]);
+
+  const publishNoticeRef = useRef(publisher.status);
+  useEffect(() => {
+    if (publishNoticeRef.current === publisher.status) return;
+    publishNoticeRef.current = publisher.status;
+    if (publisher.status === "succeeded") {
+      void hapticSuccess();
+    } else if (publisher.status === "failed") {
+      void hapticError();
+      AccessibilityInfo.announceForAccessibility(
+        publishErrorMessage(publisher.error) ?? t("videoPublish.errors.FAILED"),
+      );
+    }
+  }, [publisher.error, publisher.status]);
 
   const durationMs = trimDurationMs(draft.trim);
   const exporting = exporter.status === "exporting";
@@ -297,7 +327,12 @@ export function PublishStep({
             />
           </View>
 
-          <Text variant="caption" color="textSecondary" testID="video-publish-status">
+          <Text
+            variant="caption"
+            color="textSecondary"
+            accessibilityLiveRegion="polite"
+            testID="video-publish-status"
+          >
             {exporting
               ? t("videoPublish.exportingBody")
               : uploading

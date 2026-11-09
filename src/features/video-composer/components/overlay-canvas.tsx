@@ -57,6 +57,8 @@ export type OverlayCanvasProps = {
   fit: VideoFit;
   liveOverlays: SharedValue<VideoDraftOverlays>;
   selected: VideoTextOverlay | VideoStickerOverlay | null;
+  /** Screen-reader description: duration + overlay count (spec §15.1). */
+  accessibilityLabel?: string;
   onSelect: (id: string | null) => void;
   onCommit: () => void;
   onEditText: (id: string) => void;
@@ -70,6 +72,7 @@ export function OverlayCanvas({
   fit,
   liveOverlays,
   selected,
+  accessibilityLabel,
   onSelect,
   onCommit,
   onEditText,
@@ -236,7 +239,12 @@ export function OverlayCanvas({
 
   return (
     <View style={styles.root} testID="video-stage">
-      <View style={{ width, height }}>
+      <View
+        style={{ width, height }}
+        accessible
+        accessibilityRole="image"
+        accessibilityLabel={accessibilityLabel}
+      >
         <Canvas style={{ width, height }}>
           <Image image={currentFrame} x={0} y={0} width={width} height={height} />
         </Canvas>

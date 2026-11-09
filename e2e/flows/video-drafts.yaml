@@ -1,0 +1,40 @@
+# Maestro E2E — video drafts list (VC4.3).
+#
+# 1. Sign in (mock) and open the Create menu
+# 2. Choose Drafts — hidden when video is killed by flag/engine
+# 3. The drafts screen renders (empty state on a cleared install)
+# 4. "Create video" opens the composer capture stage
+#
+# Run locally: maestro test e2e/flows/video-drafts.yaml
+
+appId: com.example.titan.dev
+---
+- launchApp:
+    clearState: true
+- tapOn:
+    id: "sign-in-button"
+- extendedWaitUntil:
+    visible:
+      id: "feed-list"
+    timeout: 30000
+- tapOn: "Create"
+- extendedWaitUntil:
+    visible:
+      id: "create-menu-screen"
+    timeout: 15000
+- tapOn:
+    id: "create-menu-drafts"
+- extendedWaitUntil:
+    visible:
+      id: "video-drafts-screen"
+    timeout: 15000
+- assertVisible:
+    id: "video-drafts-screen"
+- extendedWaitUntil:
+    visible: "No video drafts"
+    timeout: 15000
+- tapOn: "Create video"
+- extendedWaitUntil:
+    visible:
+      id: "video-capture-view"
+    timeout: 30000

@@ -14,8 +14,12 @@ export type LogLevel = "debug" | "info" | "warn" | "error";
 
 const REDACTED = "[REDACTED]";
 
+/**
+ * Keys whose values never leave the device: credentials plus local/remote
+ * media locations and user-authored captions (video-composer spec §16).
+ */
 const SENSITIVE_PATTERN =
-  /(token|password|secret|authorization|access_token|refresh_token)/i;
+  /(token|password|secret|authorization|access_token|refresh_token|caption|path|uri|url)/i;
 
 function redactShallow(value: object): Record<string, unknown> {
   const out: Record<string, unknown> = {};

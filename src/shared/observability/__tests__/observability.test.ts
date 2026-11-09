@@ -84,6 +84,25 @@ describe("logger.error forward", () => {
     expect(wouldSend).toBeDefined();
     expect(JSON.stringify(wouldSend)).not.toContain("secret-123");
   });
+
+  it("redacts media paths, URLs, and captions from logs", () => {
+    initObservability({ dsn: "" });
+    const error = jest.spyOn(console, "error").mockImplementation(() => {});
+
+    logger.error("export failed", {
+      path: "/data/video-drafts/u/draft/source.mp4",
+      thumbnailUrl: "https://cdn.example/cover.jpg?sig=abc",
+      caption: "private words",
+      stage: "cover",
+    });
+
+    expect(error).toHaveBeenCalledWith("export failed", {
+      path: "[REDACTED]",
+      thumbnailUrl: "[REDACTED]",
+      caption: "[REDACTED]",
+      stage: "cover",
+    });
+  });
 });
 
 describe("buildScreenName", () => {

@@ -10,6 +10,7 @@
  */
 
 import {
+  configureVideoMemory,
   drawVideoFrame,
   type ExportOptions,
   type FrameDrawer,
@@ -84,6 +85,8 @@ export type CompositionInput = {
   sourcePath: string;
   trim: VideoDraftTrim;
   audio: VideoDraftAudio;
+  /** Decoder cap. Preview uses the tier cap; export defaults to 1920. */
+  maxLongSide?: number;
 };
 
 function clampVolume(volume: number): number {
@@ -95,6 +98,7 @@ export function buildComposition({
   sourcePath,
   trim,
   audio: rawAudio,
+  maxLongSide = EXPORT_MAX_LONG_SIDE,
 }: CompositionInput): VideoComposition {
   const audio = resolveExportAudio(rawAudio);
   const duration = trimDurationMs(trim) / 1000;
@@ -110,7 +114,7 @@ export function buildComposition({
       compositionStartTime: 0,
       startTime: trim.startMs / 1000,
       duration,
-      maxLongSide: EXPORT_MAX_LONG_SIDE,
+      maxLongSide,
       audio:
         audio.originalVolume > 0
           ? { volume: clampVolume(audio.originalVolume) }
@@ -256,6 +260,29 @@ export function resolveVideoMemoryBudget(totalMemory: number | null): number {
   return 128 * 1024 * 1024;
 }
 
+/** Spec §14.1 preview decode cap; export always decodes at 1920. */
+export function resolvePreviewMaxLongSide(totalMemory: number | null): number {
+  if (totalMemory != null && totalMemory < 4 * 1024 ** 3) return 960;
+  return 1280;
+}
+
+let memoryConfigured = false;
+
+/**
+ * Configure the engine budget once per JS runtime. Preview and export share
+ * the same engine process, so the first caller wins (spec §14.1).
+ */
+export function ensureVideoMemoryConfigured(totalMemory: number | null): void {
+  if (memoryConfigured) return;
+  configureVideoMemory({ maxBytes: resolveVideoMemoryBudget(totalMemory) });
+  memoryConfigured = true;
+}
+
+/** Test seam: clears the once-per-runtime memory configuration flag. */
+export function resetVideoMemoryConfigurationForTests(): void {
+  memoryConfigured = false;
+}
+
 export function assertExportFileSize(fileSize: number): void {
   if (!Number.isFinite(fileSize) || fileSize <= 0) {
     throw new VideoComposerError("EXPORT_FAILED", "Exported file is empty");
@@ -293,4 +320,26 @@ export function sizeBucket(bytes: number): SizeBucket {
   if (bytes < thirtyMb) return "10–30MB";
   if (bytes < sixtyMb) return "30–60MB";
   return ">60MB";
+}
+
+export type ResolutionBucket = "≤480p" | "480–720p" | "720–1080p" | ">1080p";
+
+/** Coarse source-resolution bucket for `video_source_selected` (§17). */
+export function resolutionBucket(width: number, height: number): ResolutionBucket {
+  const shortSide = Math.min(width, height);
+  if (shortSide <= 480) return "≤480p";
+  if (shortSide <= 720) return "480–720p";
+  if (shortSide <= 1080) return "720–1080p";
+  return ">1080p";
+}
+
+export type AgeBucket = "<1h" | "1–24h" | "1–7d" | ">7d";
+
+/** Coarse draft-age bucket for `video_draft_resumed` (§17). */
+export function ageBucket(createdAtMs: number, nowMs: number = Date.now()): AgeBucket {
+  const age = Math.max(0, nowMs - createdAtMs);
+  if (age < 3_600_000) return "<1h";
+  if (age < 86_400_000) return "1–24h";
+  if (age < 7 * 86_400_000) return "1–7d";
+  return ">7d";
 }

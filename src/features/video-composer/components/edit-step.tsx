@@ -7,19 +7,22 @@
  * when a gesture or sheet finishes.
  */
 
+import * as Device from "expo-device";
 import { Paths } from "expo-file-system";
 import { useEffect, useMemo, useState } from "react";
 import {
   Pressable,
+  ScrollView,
   StyleSheet,
   useWindowDimensions,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { ANALYTICS_EVENTS, trackEvent } from "@/shared/analytics";
 import { t } from "@/shared/i18n";
 import { hapticLight, hapticWarning } from "@/shared/lib/haptics";
-import { Button, Icon, Text, useTheme } from "@/shared/ui";
+import { Button, Icon, IconButton, Text, useTheme } from "@/shared/ui";
 import type { IconName } from "@/shared/ui";
 
 import { AudioSheet } from "./audio-sheet";
@@ -40,10 +43,13 @@ import {
   SILENT_AUDIO,
   buildComposition,
   createPreviewDrawFrame,
+  ensureVideoMemoryConfigured,
+  resolvePreviewMaxLongSide,
 } from "../lib/composition";
 import {
   OVERLAY_DRAW_COLORS,
   buildOverlayResources,
+  getStickerAsset,
 } from "../lib/overlay-assets";
 import type { OverlayLimitCode } from "../lib/overlay-renderer";
 import { buildUserKey, draftPaths } from "../lib/paths";
@@ -138,13 +144,25 @@ export function EditStep({
     [draft.id, draft.userId],
   );
   const compositionDurationMs = draft.trim.endMs - draft.trim.startMs;
+  const totalMemory = Device.totalMemory ?? null;
+  const previewMaxLongSide = resolvePreviewMaxLongSide(totalMemory);
+  const overlayCount =
+    draft.overlays.text.length +
+    draft.overlays.stickers.length +
+    (draft.overlays.drawing ? 1 : 0);
+  const stageLabel = `${t("videoEdit.stageLabel")}, ${Math.round(
+    compositionDurationMs / 1000,
+  )} ${t("videoEdit.stageSeconds")}, ${overlayCount} ${t(
+    "videoEdit.stageOverlays",
+  )}`;
 
   useEffect(() => {
     void enterEditorAudioSession();
+    ensureVideoMemoryConfigured(totalMemory);
     return () => {
       void exitEditorAudioSession();
     };
-  }, []);
+  }, [totalMemory]);
 
   const composition = useMemo(() => {
     try {
@@ -152,11 +170,18 @@ export function EditStep({
         sourcePath: draft.source.path,
         trim: draft.trim,
         audio: recordingVoice ? SILENT_AUDIO : draft.audio,
+        maxLongSide: previewMaxLongSide,
       });
     } catch {
       return null;
     }
-  }, [draft.audio, draft.source.path, draft.trim, recordingVoice]);
+  }, [
+    draft.audio,
+    draft.source.path,
+    draft.trim,
+    previewMaxLongSide,
+    recordingVoice,
+  ]);
 
   const resources = useMemo(
     () => buildOverlayResources(draft.overlays, stageWidth, stageHeight),
@@ -200,6 +225,7 @@ export function EditStep({
     if (!textSheet) return;
     if (textSheet.mode === "new") {
       editor.addText(input);
+      trackEvent(ANALYTICS_EVENTS.videoOverlayAdded, { kind: "text" });
     } else {
       editor.updateText(textSheet.layerId, {
         text: input.text,
@@ -238,6 +264,7 @@ export function EditStep({
       width: drawWidth,
       strokes: [...base.strokes, { points }],
     });
+    trackEvent(ANALYTICS_EVENTS.videoOverlayAdded, { kind: "stroke" });
   };
 
   const clearDrawing = (): void => {
@@ -339,11 +366,123 @@ export function EditStep({
             fit={draft.fit}
             liveOverlays={editor.liveOverlays}
             selected={editor.selectedOverlay}
+            accessibilityLabel={stageLabel}
             onSelect={handleSelect}
             onCommit={editor.commitLive}
             onEditText={openEditText}
           />
-          {drawMode ? (
+      {overlayCount > 0 ? (
+        <View style={styles.layerList} testID="video-layer-list">
+          <Text variant="caption" color="textTertiary">
+            {t("videoEdit.layers")}
+          </Text>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.layerRow}
+          >
+            {draft.overlays.text.map((layer) => (
+              <View key={layer.id} style={styles.layerItem}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`${t("videoEdit.layerText")}: ${layer.text}`}
+                  accessibilityState={{ selected: editor.selectedId === layer.id }}
+                  onPress={() => handleSelect(layer.id)}
+                  onLongPress={() => openEditText(layer.id)}
+                  testID={`video-layer-item-${layer.id}`}
+                  style={[
+                    styles.layerChip,
+                    {
+                      backgroundColor:
+                        editor.selectedId === layer.id
+                          ? theme.color.primarySoft
+                          : theme.color.surfaceMuted,
+                      borderRadius: theme.radius.md,
+                    },
+                  ]}
+                >
+                  <Icon name="text" size="sm" color="textPrimary" decorative />
+                  <Text
+                    variant="caption"
+                    color="textPrimary"
+                    numberOfLines={1}
+                    style={styles.layerLabel}
+                  >
+                    {layer.text}
+                  </Text>
+                </Pressable>
+                <IconButton
+                  icon="trash"
+                  accessibilityLabel={t("videoEdit.deleteLayer")}
+                  size="sm"
+                  variant="danger"
+                  onPress={() => {
+                    void hapticWarning();
+                    editor.removeLayer(layer.id);
+                  }}
+                  testID={`video-layer-delete-${layer.id}`}
+                />
+              </View>
+            ))}
+            {draft.overlays.stickers.map((layer) => {
+              const asset = getStickerAsset(layer.stickerId);
+              return (
+                <View key={layer.id} style={styles.layerItem}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`${t("videoEdit.layerSticker")}: ${
+                      asset?.name ?? layer.stickerId
+                    }`}
+                    accessibilityState={{
+                      selected: editor.selectedId === layer.id,
+                    }}
+                    onPress={() => handleSelect(layer.id)}
+                    testID={`video-layer-item-${layer.id}`}
+                    style={[
+                      styles.layerChip,
+                      {
+                        backgroundColor:
+                          editor.selectedId === layer.id
+                            ? theme.color.primarySoft
+                            : theme.color.surfaceMuted,
+                        borderRadius: theme.radius.md,
+                      },
+                    ]}
+                  >
+                    <Icon
+                      name="sticker"
+                      size="sm"
+                      color="textPrimary"
+                      decorative
+                    />
+                    <Text
+                      variant="caption"
+                      color="textPrimary"
+                      numberOfLines={1}
+                      style={styles.layerLabel}
+                    >
+                      {asset?.name ?? t("videoEdit.toolSticker")}
+                    </Text>
+                  </Pressable>
+                  <IconButton
+                    icon="trash"
+                    accessibilityLabel={t("videoEdit.deleteLayer")}
+                    size="sm"
+                    variant="danger"
+                    onPress={() => {
+                      void hapticWarning();
+                      editor.removeLayer(layer.id);
+                    }}
+                    testID={`video-layer-delete-${layer.id}`}
+                  />
+                </View>
+              );
+            })}
+          </ScrollView>
+        </View>
+      ) : null}
+
+      {drawMode ? (
             <View style={StyleSheet.absoluteFill}>
               <DrawCanvas
                 width={stageWidth}
@@ -416,6 +555,7 @@ export function EditStep({
               accessibilityState={{ selected: drawColor === choice.hex }}
               accessibilityLabel={t(`videoText.color_${choice.id}`)}
               onPress={() => setDrawColor(choice.hex)}
+              hitSlop={6}
               testID={`video-draw-color-${choice.id}`}
               style={[
                 styles.swatch,
@@ -438,6 +578,7 @@ export function EditStep({
               accessibilityState={{ selected: drawWidth === width }}
               accessibilityLabel={`${t("videoDraw.width")} ${index + 1}`}
               onPress={() => setDrawWidth(width)}
+              hitSlop={4}
               testID={`video-draw-width-${index}`}
               style={[
                 styles.widthButton,
@@ -548,6 +689,7 @@ export function EditStep({
         onClose={() => setStickerVisible(false)}
         onSelect={(stickerId) => {
           editor.addSticker(stickerId);
+          trackEvent(ANALYTICS_EVENTS.videoOverlayAdded, { kind: "sticker" });
         }}
       />
 
@@ -648,6 +790,31 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     gap: 6,
     paddingVertical: 8,
+  },
+  layerList: {
+    gap: 4,
+    paddingVertical: 4,
+  },
+  layerRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  layerItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 2,
+  },
+  layerChip: {
+    minHeight: 44,
+    maxWidth: 180,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 10,
+  },
+  layerLabel: {
+    flexShrink: 1,
   },
   tool: {
     flex: 1,

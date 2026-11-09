@@ -19,6 +19,7 @@ import {
 import { StyleSheet, View } from "react-native";
 
 import { ANALYTICS_EVENTS, trackEvent } from "@/shared/analytics";
+import { isFeatureEnabled } from "@/shared/config/feature-flags";
 import { t } from "@/shared/i18n";
 import { Button, Screen, Spinner, Text, useTheme } from "@/shared/ui";
 
@@ -117,6 +118,18 @@ function readParams(
 export function VideoComposerScreen() {
   const engine = useVideoEngine();
   const params = readParams(useLocalSearchParams());
+
+  // `video-upload` is the local kill switch (spec §19). Create menu already
+  // hides the entry; a deep link still lands on the safe fallback.
+  if (!isFeatureEnabled("video-upload")) {
+    return (
+      <ComposerFallback
+        title={t("videoComposer.unavailableTitle")}
+        body={t("videoComposer.unavailableBody")}
+        testID="video-composer-disabled"
+      />
+    );
+  }
 
   if (!engine.available) {
     return (

@@ -34,6 +34,7 @@ import {
   removeAudioFile,
 } from "../lib/audio-files";
 import { asVideoComposerError, type VideoComposerError } from "../lib/errors";
+import { formatClock } from "../lib/format";
 import type { VideoDraftPaths } from "../lib/paths";
 import {
   MUSIC_CATALOG,
@@ -46,13 +47,6 @@ import type {
   VideoDraftMusic,
 } from "../types";
 import { VolumeSlider } from "./volume-slider";
-
-function formatDuration(ms: number): string {
-  const totalSeconds = Math.max(0, Math.round(ms / 1000));
-  return `${String(Math.floor(totalSeconds / 60)).padStart(2, "0")}:${String(
-    totalSeconds % 60,
-  ).padStart(2, "0")}`;
-}
 
 function errorMessage(error: VideoComposerError): string {
   const key = `videoAudio.errors.${error.code}`;
@@ -319,7 +313,7 @@ export function AudioSheet({
                     <Text variant="caption" color="textTertiary">
                       {copyingTrackId === track.id
                         ? t("videoAudio.adding")
-                        : formatDuration(track.durationMs)}
+                        : formatClock(track.durationMs)}
                     </Text>
                     {selected ? (
                       <Icon name="check" size="sm" color="primary" decorative />
@@ -371,7 +365,7 @@ export function AudioSheet({
           <View style={styles.sectionHeader}>
             <Text variant="labelStrong">{t("videoAudio.voice")}</Text>
             <Text variant="caption" color="textTertiary">
-              {`${t("videoAudio.maxDuration")} ${formatDuration(durationMs)}`}
+              {`${t("videoAudio.maxDuration")} ${formatClock(durationMs)}`}
             </Text>
           </View>
 
@@ -403,7 +397,7 @@ export function AudioSheet({
               ]}
             >
               <Text variant="title" color="danger">
-                {formatDuration(recorder.elapsedMs)}
+                {formatClock(recorder.elapsedMs)}
               </Text>
               <Button
                 title={t("videoAudio.stopRecording")}
@@ -417,7 +411,7 @@ export function AudioSheet({
           ) : draft.audio.voice ? (
             <View style={{ gap: theme.space[2] }}>
               <Text variant="caption" color="textSecondary">
-                {`${t("videoAudio.recorded")} ${formatDuration(
+                {`${t("videoAudio.recorded")} ${formatClock(
                   draft.audio.voice.durationMs,
                 )}`}
               </Text>

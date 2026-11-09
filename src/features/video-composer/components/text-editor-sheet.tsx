@@ -262,6 +262,7 @@ function ColorSwatch({
       accessibilityState={{ selected }}
       accessibilityLabel={t(`videoText.color_${option.id}`)}
       onPress={onSelect}
+      hitSlop={2}
       testID={`video-text-color-${option.id}`}
       style={[
         styles.swatch,

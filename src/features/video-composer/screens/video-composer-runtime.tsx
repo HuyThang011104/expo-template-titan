@@ -16,6 +16,7 @@ import { Linking, StyleSheet, View } from "react-native";
 
 import { useMe } from "@/entities/user";
 import type { PermissionResponse } from "expo";
+import { ANALYTICS_EVENTS, trackEvent } from "@/shared/analytics";
 import { t } from "@/shared/i18n";
 import { getLocalVideoMetadata, pickFromLibrary } from "@/shared/media";
 import { Button, Screen, Spinner, Text, useTheme } from "@/shared/ui";
@@ -28,6 +29,11 @@ import { EditStep } from "../components/edit-step";
 import { PublishStep } from "../components/publish-step";
 import { TrimStep } from "../components/trim-step";
 import { useVideoDraft } from "../hooks/use-video-draft";
+import {
+  ageBucket,
+  durationBucket,
+  resolutionBucket,
+} from "../lib/composition";
 import { VIDEO_LIMITS } from "../lib/limits";
 import {
   buildUserKey,
@@ -45,6 +51,8 @@ import type {
 type VideoComposerRuntimeProps = {
   params: VideoComposerParams;
 };
+
+type VideoSourceKind = "camera" | "library";
 
 function dismissComposer(): void {
   if (router.canDismiss()) {
@@ -140,6 +148,17 @@ function VideoComposerRuntimeInner({
     publishFailedRef.current = true;
   }, []);
 
+  // `video_composer_opened` fires once per composer entry (spec §17).
+  useEffect(() => {
+    trackEvent(ANALYTICS_EVENTS.videoComposerOpened, {
+      source: params.draftId
+        ? "draft"
+        : params.mode === "library"
+          ? "library"
+          : "capture",
+    });
+  }, [params.draftId, params.mode]);
+
   /**
    * Editing after a failed publish means the same Idempotency-Key could replay
    * the original server post and silently drop the edit (§11.4). Mint a new key
@@ -178,6 +197,10 @@ function VideoComposerRuntimeInner({
     if (!draft) return;
     resumeAdjustedRef.current = true;
     if (params.draftId === undefined) return;
+    trackEvent(ANALYTICS_EVENTS.videoDraftResumed, {
+      step: draft.lastStep,
+      ageBucket: ageBucket(Date.parse(draft.createdAt)),
+    });
     const noUsableExport =
       !draft.export || draft.export.status !== "ready";
     if (draft.lastStep === "publish" && noUsableExport) {
@@ -186,7 +209,11 @@ function VideoComposerRuntimeInner({
   }, [changeStep, draft, params.draftId]);
 
   const ingestSource = useCallback(
-    async (uri: string, mimeType: string): Promise<void> => {
+    async (
+      uri: string,
+      mimeType: string,
+      sourceKind: VideoSourceKind,
+    ): Promise<void> => {
       setIngestError(null);
       setBusy(true);
 
@@ -271,6 +298,12 @@ function VideoComposerRuntimeInner({
             ),
           },
         });
+        trackEvent(ANALYTICS_EVENTS.videoSourceSelected, {
+          sourceKind,
+          durationBucket: durationBucket(metadata.durationMs),
+          resolutionBucket: resolutionBucket(metadata.width, metadata.height),
+        });
+        trackEvent(ANALYTICS_EVENTS.videoDraftSaved, { step: "trim" });
         setShowCapture(false);
       } catch (failure) {
         // Before validation the folder only holds our unindexed copy. After
@@ -290,7 +323,7 @@ function VideoComposerRuntimeInner({
   );
 
   const handleRecorded = useCallback(
-    (uri: string) => ingestSource(uri, mimeForSource(uri)),
+    (uri: string) => ingestSource(uri, mimeForSource(uri), "camera"),
     [ingestSource],
   );
 
@@ -302,7 +335,11 @@ function VideoComposerRuntimeInner({
       allowsEditing: false,
     });
     if (!picked) return;
-    await ingestSource(picked.uri, mimeForSource(picked.uri, picked.mimeType));
+    await ingestSource(
+      picked.uri,
+      mimeForSource(picked.uri, picked.mimeType),
+      "library",
+    );
   }, [ingestSource]);
 
   // `mode=library` opens the picker once on entry. Defer the call so the
@@ -363,7 +400,14 @@ function VideoComposerRuntimeInner({
             onCoverChange={(timeMs) => {
               handleDraftUpdate((current) => ({ ...current, cover: { timeMs } }));
             }}
-            onNext={() => changeStep("edit")}
+            onNext={() => {
+              trackEvent(ANALYTICS_EVENTS.videoTrimCommitted, {
+                durationBucket: durationBucket(
+                  draft.trim.endMs - draft.trim.startMs,
+                ),
+              });
+              changeStep("edit");
+            }}
             onBack={() => setShowCapture(true)}
             busy={busy}
           />

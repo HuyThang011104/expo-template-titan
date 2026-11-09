@@ -57,7 +57,10 @@
     "selectedRange": "Rango de clip seleccionado",
     "trimStart": "Inicio del recorte",
     "trimEnd": "Fin del recorte",
-    "playhead": "Cabeza de reproducción"
+    "playhead": "Cabeza de reproducción",
+    "coverFrame": "Fotograma de portada",
+    "increase": "Aumentar",
+    "decrease": "Disminuir"
   },
   "videoExport": {
     "title": "Exportar video",
@@ -120,6 +123,12 @@
     "toolAudio": "Audio",
     "fitCover": "Ajuste: cubrir",
     "fitContain": "Ajuste: contener",
+    "stageLabel": "Vista previa del video",
+    "stageSeconds": "segundos",
+    "stageOverlays": "capas",
+    "layers": "Capas",
+    "layerText": "Capa de texto",
+    "layerSticker": "Capa de sticker",
     "limits": {
       "TEXT_LIMIT": "Puedes añadir hasta 20 capas de texto.",
       "STICKER_LIMIT": "Puedes añadir hasta 20 stickers.",

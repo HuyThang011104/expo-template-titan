@@ -195,6 +195,11 @@ export function Timeline({
   const clampLeft = (left: number, itemWidth: number): number =>
     Math.min(Math.max(0, left), Math.max(0, width - itemWidth));
 
+  const adjustableActions = [
+    { name: "increment", label: t("videoTrim.increase") },
+    { name: "decrement", label: t("videoTrim.decrease") },
+  ];
+
   return (
     <View
       testID="video-timeline"
@@ -243,6 +248,11 @@ export function Timeline({
         testID="video-trim-window"
         accessibilityRole="adjustable"
         accessibilityLabel={t("videoTrim.selectedRange")}
+        accessibilityValue={{
+          min: 0,
+          max: durationMs,
+          now: Math.round((trim.startMs + trim.endMs) / 2),
+        }}
         style={[
           styles.selection,
           {
@@ -258,6 +268,13 @@ export function Timeline({
         testID="video-trim-handle-start"
         accessibilityRole="adjustable"
         accessibilityLabel={t("videoTrim.trimStart")}
+        accessibilityValue={{ min: 0, max: durationMs, now: trim.startMs }}
+        accessibilityActions={adjustableActions}
+        onAccessibilityAction={(event) => {
+          const delta = event.nativeEvent.actionName === "increment" ? 100 : -100;
+          onTrimChange(setTrimStart(trim, trim.startMs + delta, durationMs));
+        }}
+        hitSlop={{ left: 11, right: 11 }}
         style={[
           styles.handle,
           {
@@ -274,6 +291,13 @@ export function Timeline({
         testID="video-trim-handle-end"
         accessibilityRole="adjustable"
         accessibilityLabel={t("videoTrim.trimEnd")}
+        accessibilityValue={{ min: 0, max: durationMs, now: trim.endMs }}
+        accessibilityActions={adjustableActions}
+        onAccessibilityAction={(event) => {
+          const delta = event.nativeEvent.actionName === "increment" ? 100 : -100;
+          onTrimChange(setTrimEnd(trim, trim.endMs + delta, durationMs));
+        }}
+        hitSlop={{ left: 11, right: 11 }}
         style={[
           styles.handle,
           {
@@ -290,6 +314,15 @@ export function Timeline({
         testID="video-playhead"
         accessibilityRole="adjustable"
         accessibilityLabel={t("videoTrim.playhead")}
+        accessibilityValue={{ min: 0, max: durationMs, now: playheadMs }}
+        accessibilityActions={adjustableActions}
+        onAccessibilityAction={(event) => {
+          const delta = event.nativeEvent.actionName === "increment" ? 100 : -100;
+          onPlayheadChange(
+            snapToStep(clampPlayhead(playheadMs + delta, trim)),
+          );
+        }}
+        hitSlop={{ left: 8, right: 8 }}
         style={[
           styles.playhead,
           {

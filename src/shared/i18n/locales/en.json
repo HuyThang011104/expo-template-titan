@@ -57,7 +57,10 @@
     "selectedRange": "Selected clip range",
     "trimStart": "Trim start",
     "trimEnd": "Trim end",
-    "playhead": "Playhead"
+    "playhead": "Playhead",
+    "coverFrame": "Cover frame",
+    "increase": "Increase",
+    "decrease": "Decrease"
   },
   "videoExport": {
     "title": "Export video",
@@ -120,6 +123,12 @@
     "toolAudio": "Audio",
     "fitCover": "Fit: cover",
     "fitContain": "Fit: contain",
+    "stageLabel": "Video preview",
+    "stageSeconds": "seconds",
+    "stageOverlays": "overlays",
+    "layers": "Layers",
+    "layerText": "Text layer",
+    "layerSticker": "Sticker layer",
     "limits": {
       "TEXT_LIMIT": "You can add up to 20 text layers.",
       "STICKER_LIMIT": "You can add up to 20 stickers.",

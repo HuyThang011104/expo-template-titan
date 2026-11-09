@@ -25,6 +25,7 @@ import {
   thumbnailTimesForRange,
   trimDurationMs,
 } from "../lib/trim";
+import { formatClock } from "../lib/format";
 import type {
   VideoDraftSource,
   VideoDraftTrim,
@@ -43,13 +44,6 @@ export type TrimStepProps = {
   onBack: () => void;
   busy?: boolean;
 };
-
-function formatClock(ms: number): string {
-  const totalSeconds = Math.max(0, Math.floor(ms / 1000));
-  return `${String(Math.floor(totalSeconds / 60)).padStart(2, "0")}:${String(
-    totalSeconds % 60,
-  ).padStart(2, "0")}`;
-}
 
 function emptyThumbs(): (VideoThumbnail | null)[] {
   return Array.from({ length: FRAME_COUNT }, () => null);
@@ -355,7 +349,7 @@ export function TrimStep({
                   key={index}
                   testID={`video-cover-frame-${index}`}
                   accessibilityRole="button"
-                  accessibilityLabel={`Cover frame ${index + 1}`}
+                  accessibilityLabel={`${t("videoTrim.coverFrame")} ${index + 1}`}
                   onPress={() => {
                     onCoverChange(relativeMs);
                     setCoverVisible(false);

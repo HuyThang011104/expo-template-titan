@@ -18,9 +18,10 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { t } from "@/shared/i18n";
-import { hapticLight, hapticWarning } from "@/shared/lib/haptics";
+import { hapticMedium, hapticWarning } from "@/shared/lib/haptics";
 import { Button, Icon, Spinner, Text, useTheme } from "@/shared/ui";
 
+import { formatClock } from "../lib/format";
 import { VIDEO_LIMITS } from "../lib/limits";
 
 export type CapturePermission = "loading" | "granted" | "denied" | "blocked";
@@ -43,13 +44,6 @@ type StopReason = "manual" | "auto" | "background";
 
 const RING_SEGMENTS = 24;
 const RING_RADIUS = 46;
-
-function formatClock(ms: number): string {
-  const totalSeconds = Math.max(0, Math.floor(ms / 1000));
-  const minutes = Math.floor(totalSeconds / 60);
-  const seconds = totalSeconds % 60;
-  return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
-}
 
 export function CaptureStep({
   cameraPermission,
@@ -94,7 +88,7 @@ export function CaptureStep({
       if (reason === "auto") {
         void hapticWarning();
       } else {
-        void hapticLight();
+        void hapticMedium();
       }
       cameraRef.current?.stopRecording();
     },
@@ -107,7 +101,7 @@ export function CaptureStep({
     recordingRef.current = true;
     setIsRecording(true);
     setElapsedMs(0);
-    void hapticLight();
+    void hapticMedium();
 
     startedAtRef.current = Date.now();
     clearTimer();
@@ -357,8 +351,11 @@ export function CaptureStep({
                 accessibilityRole="button"
                 accessibilityLabel={
                   isRecording
-                    ? t("videoCapture.recordStop")
+                    ? `${t("videoCapture.recordStop")}, ${formatClock(elapsedMs)}`
                     : t("videoCapture.recordStart")
+                }
+                accessibilityValue={
+                  isRecording ? { text: formatClock(elapsedMs) } : undefined
                 }
                 accessibilityState={{ disabled: busy }}
                 disabled={busy}

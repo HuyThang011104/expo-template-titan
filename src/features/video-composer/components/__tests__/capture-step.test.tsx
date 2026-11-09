@@ -19,7 +19,7 @@ import { ThemeProvider } from "@/shared/ui/theme/theme-provider";
 import { CaptureStep, type CaptureStepProps } from "../capture-step";
 
 jest.mock("@/shared/lib/haptics", () => ({
-  hapticLight: jest.fn(),
+  hapticMedium: jest.fn(),
   hapticWarning: jest.fn(),
 }));
 

@@ -17,8 +17,13 @@ import {
   createDrawFrame,
   durationBucket,
   elapsedBucket,
+  ageBucket,
+  ensureVideoMemoryConfigured,
   hasAudibleAudio,
+  resetVideoMemoryConfigurationForTests,
+  resolutionBucket,
   resolveExportAudio,
+  resolvePreviewMaxLongSide,
   resolveVideoMemoryBudget,
   sizeBucket,
   toEnginePath,
@@ -296,6 +301,26 @@ describe("export guards and buckets", () => {
     expect(resolveVideoMemoryBudget(null)).toBe(192 * 1024 * 1024);
   });
 
+  it("caps preview decoding by memory tier", () => {
+    expect(resolvePreviewMaxLongSide(8 * 1024 ** 3)).toBe(1280);
+    expect(resolvePreviewMaxLongSide(4 * 1024 ** 3)).toBe(1280);
+    expect(resolvePreviewMaxLongSide(2 * 1024 ** 3)).toBe(960);
+    expect(resolvePreviewMaxLongSide(null)).toBe(1280);
+  });
+
+  it("configures engine memory once per runtime", () => {
+    resetVideoMemoryConfigurationForTests();
+    engineMock.configureVideoMemory.mockClear();
+
+    ensureVideoMemoryConfigured(8 * 1024 ** 3);
+    ensureVideoMemoryConfigured(2 * 1024 ** 3);
+
+    expect(engineMock.configureVideoMemory).toHaveBeenCalledTimes(1);
+    expect(engineMock.configureVideoMemory).toHaveBeenCalledWith({
+      maxBytes: 256 * 1024 * 1024,
+    });
+  });
+
   it("buckets duration, elapsed, and size for analytics", () => {
     expect(durationBucket(4_000)).toBe("<5s");
     expect(durationBucket(10_000)).toBe("5–15s");
@@ -305,6 +330,16 @@ describe("export guards and buckets", () => {
     expect(sizeBucket(5 * 1024 * 1024)).toBe("<10MB");
     expect(sizeBucket(40 * 1024 * 1024)).toBe("30–60MB");
     expect(sizeBucket(80 * 1024 * 1024)).toBe(">60MB");
+  });
+
+  it("buckets source resolution and draft age", () => {
+    expect(resolutionBucket(1080, 1920)).toBe("720–1080p");
+    expect(resolutionBucket(2160, 3840)).toBe(">1080p");
+    expect(resolutionBucket(480, 640)).toBe("≤480p");
+    expect(ageBucket(Date.now() - 1_000)).toBe("<1h");
+    expect(ageBucket(Date.now() - 3_600_000)).toBe("1–24h");
+    expect(ageBucket(Date.now() - 2 * 86_400_000)).toBe("1–7d");
+    expect(ageBucket(Date.now() - 8 * 86_400_000)).toBe(">7d");
   });
 
   it("strips file schemes for the engine", () => {
