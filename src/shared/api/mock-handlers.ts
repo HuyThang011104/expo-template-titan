@@ -12,6 +12,8 @@ export type MockRequest = {
   path: string;
   /** Raw body string from `client.ts`, or `null` when absent/non-string. */
   bodyText: string | null;
+  /** Request headers, lower-cased keys (Idempotency-Key tests). */
+  headers: Record<string, string>;
 };
 
 export type MockRoute = {
@@ -1809,18 +1811,54 @@ function mockUploadResponse(kind: "image" | "video"): Response {
       ? MOCK_VIDEO_URL
       : `https://picsum.photos/seed/upload-${stamp}/800/600`;
   mockUploads.set(mediaId, { kind, url });
+  if (kind === "video") {
+    return jsonResponse(
+      {
+        mediaId,
+        url,
+        kind,
+        durationMs: 15_000,
+        width: 1080,
+        height: 1920,
+        mimeType: "video/mp4",
+        hasAudio: true,
+        sizeBytes: 4_200_000,
+      },
+      200,
+    );
+  }
   return jsonResponse({ mediaId, url, kind }, 200);
 }
 
-function mockCreatePostResponse(bodyText: string | null): Response {
+/** Idempotency-Key → stored post payload (server keeps it ≥ 24h in prod). */
+const mockIdempotentPosts = new Map<string, unknown>();
+
+function mockCreatePostResponse(
+  bodyText: string | null,
+  headers: Record<string, string>,
+): Response {
+  const idempotencyKey = headers["idempotency-key"];
+  if (idempotencyKey) {
+    const stored = mockIdempotentPosts.get(idempotencyKey);
+    if (stored !== undefined) return jsonResponse(stored, 201);
+  }
+
   let body = "";
   let mediaIds: unknown = [];
+  let videoInput: Record<string, unknown> | null = null;
   try {
     const parsed: unknown = bodyText ? (JSON.parse(bodyText) as unknown) : null;
     if (parsed !== null && typeof parsed === "object") {
-      const candidate = parsed as { body?: unknown; mediaIds?: unknown };
+      const candidate = parsed as {
+        body?: unknown;
+        mediaIds?: unknown;
+        video?: unknown;
+      };
       if (typeof candidate.body === "string") body = candidate.body.trim();
       mediaIds = candidate.mediaIds;
+      if (candidate.video !== null && typeof candidate.video === "object") {
+        videoInput = candidate.video as Record<string, unknown>;
+      }
     }
   } catch {
     return jsonResponse({ message: "[mock] Invalid JSON" }, 400);
@@ -1842,29 +1880,47 @@ function mockCreatePostResponse(bodyText: string | null): Response {
       }
     );
   });
+  const coverId =
+    videoInput && typeof videoInput["coverMediaId"] === "string"
+      ? videoInput["coverMediaId"]
+      : null;
+  const coverUpload = coverId ? mockUploads.get(coverId) : undefined;
   const firstVideo = media.find((item) => item.kind === "video");
   const video: MockPostVideo | null = firstVideo
     ? {
-        durationMs: 15_000,
-        width: 1080,
-        height: 1920,
-        thumbnailUrl: `https://picsum.photos/seed/new-video-${Date.now()}/540/960`,
-        hasAudio: true,
+        durationMs:
+          typeof videoInput?.["durationMs"] === "number"
+            ? (videoInput["durationMs"] as number)
+            : 15_000,
+        width:
+          typeof videoInput?.["width"] === "number"
+            ? (videoInput["width"] as number)
+            : 1080,
+        height:
+          typeof videoInput?.["height"] === "number"
+            ? (videoInput["height"] as number)
+            : 1920,
+        thumbnailUrl:
+          coverUpload?.url ??
+          `https://picsum.photos/seed/new-video-${Date.now()}/540/960`,
+        hasAudio:
+          typeof videoInput?.["hasAudio"] === "boolean"
+            ? (videoInput["hasAudio"] as boolean)
+            : true,
       }
     : null;
-  return jsonResponse(
-    {
-      id: `feed-p-new-${Date.now().toString(36)}`,
-      authorId: mockUsers[0]?.id ?? "u-1",
-      body,
-      media,
-      video,
-      likeCount: 0,
-      likedByMe: false,
-      createdAt: new Date().toISOString(),
-    },
-    201,
-  );
+  const created = {
+    id: `feed-p-new-${Date.now().toString(36)}`,
+    authorId: mockUsers[0]?.id ?? "u-1",
+    body,
+    media,
+    video,
+    likeCount: 0,
+    likedByMe: false,
+    createdAt: new Date().toISOString(),
+  };
+  if (idempotencyKey) mockIdempotentPosts.set(idempotencyKey, created);
+  return jsonResponse(created, 201);
 }
 
 function mockLikeResponse(id: string, bodyText: string | null): Response {
@@ -1897,6 +1953,7 @@ function defaultEntityResponse(
   path: string,
   query: Record<string, string>,
   bodyText: string | null,
+  requestHeaders: Record<string, string>,
 ): Response | null {
   if (method === "GET" && path === "/feed/home") {
     return feedPageResponse(query["cursor"] ?? null);
@@ -2031,7 +2088,9 @@ function defaultEntityResponse(
       return jsonResponse({ ok: true, deactivatedAt: new Date().toISOString() }, 200);
     }
     if (path === "/posts") {
-      return mockCreatePostResponse(bodyText);
+      // Headers are needed for Idempotency-Key replay.
+      const headers = requestHeaders;
+      return mockCreatePostResponse(bodyText, headers);
     }
     // Multipart upload target (F1.2 composer media). The client sends
     // `FormData`, so there is no JSON body to validate — always succeed.
@@ -2147,6 +2206,12 @@ export function createMockFetch(options: MockFetchOptions = {}): typeof fetch {
     const path = requestPath(input);
     const query = requestQuery(input);
     const bodyText = requestBodyText(init);
+    const headers: Record<string, string> = {};
+    if (init?.headers) {
+      new Headers(init.headers).forEach((value, key) => {
+        headers[key.toLowerCase()] = value;
+      });
+    }
     const route = activeRoutes.find(
       (candidate) => candidate.method === method && candidate.path === path,
     );
@@ -2156,10 +2221,19 @@ export function createMockFetch(options: MockFetchOptions = {}): typeof fetch {
     }
 
     if (route) {
-      return jsonResponse(await route.handler({ method, path, bodyText }), route.status ?? 200);
+      return jsonResponse(
+        await route.handler({ method, path, bodyText, headers }),
+        route.status ?? 200,
+      );
     }
     if (usingDefaults) {
-      const entityResponse = defaultEntityResponse(method, path, query, bodyText);
+      const entityResponse = defaultEntityResponse(
+        method,
+        path,
+        query,
+        bodyText,
+        headers,
+      );
       if (entityResponse) return entityResponse;
     }
     return notFound(method, path);

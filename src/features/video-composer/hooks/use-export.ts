@@ -137,7 +137,8 @@ export type UseExportResult = {
   error: VideoComposerError | null;
   result: ExportResult | null;
   busy: boolean;
-  start: () => Promise<void>;
+  /** Resolves with the finished export, or `null` on cancel/failure. */
+  start: () => Promise<ExportResult | null>;
   cancel: () => void;
   reset: () => void;
 };
@@ -328,11 +329,11 @@ export function useExport(options: UseExportOptions): UseExportResult {
   const start = useCallback(async () => {
     if (statusRef.current === "exporting") {
       setErrorSafe(new VideoComposerError("EXPORT_BUSY"));
-      return;
+      return null;
     }
     if (!draft || !paths) {
       setErrorSafe(new VideoComposerError("EXPORT_FAILED"));
-      return;
+      return null;
     }
 
     const currentDraft = draft;
@@ -488,21 +489,21 @@ export function useExport(options: UseExportOptions): UseExportResult {
       setProgressSafe(1);
       applyStatus("ready");
       const elapsedMs = Date.now() - startedAt;
-      if (mountedRef.current) {
-        setResult({
-          path: currentPaths.exportFile,
-          coverPath: currentPaths.cover,
-          fileSize: exportSize,
-          durationMs,
-          elapsedMs,
-        });
-      }
+      const finished: ExportResult = {
+        path: currentPaths.exportFile,
+        coverPath: currentPaths.cover,
+        fileSize: exportSize,
+        durationMs,
+        elapsedMs,
+      };
+      if (mountedRef.current) setResult(finished);
 
       trackEvent(ANALYTICS_EVENTS.videoExportSucceeded, {
         durationBucket: durationBucket(durationMs),
         elapsedBucket: elapsedBucket(elapsedMs),
         outputSizeBucket: sizeBucket(exportSize),
       });
+      return finished;
     } catch (failure) {
       await deleteIfExists(fs, currentPaths.exportTmp);
       await deleteIfExists(fs, currentPaths.coverTmp);
@@ -529,6 +530,7 @@ export function useExport(options: UseExportOptions): UseExportResult {
           stage,
         });
       }
+      return null;
     } finally {
       abortRef.current = null;
       abortReasonRef.current = null;

@@ -91,6 +91,30 @@ export function parseCreatePostInput(data: unknown): CreatePostInput | null {
   return null;
 }
 
+/**
+ * Video publish input (spec §12.2). Kept separate from `createPostInputSchema`
+ * so the photo/text composer keeps its exact contract.
+ */
+export const createVideoPostInputSchema = z.object({
+  body: z.string().trim().max(280),
+  videoMediaId: z.string().min(1),
+  coverMediaId: z.string().min(1),
+  durationMs: z.number().int().min(1_000).max(60_000),
+  width: z.number().int().positive(),
+  height: z.number().int().positive(),
+  hasAudio: z.boolean(),
+});
+
+export type CreateVideoPostInput = z.infer<typeof createVideoPostInputSchema>;
+
+/** Parse video publish input → trimmed `CreateVideoPostInput | null`. */
+export function parseCreateVideoPostInput(data: unknown): CreateVideoPostInput | null {
+  const result = createVideoPostInputSchema.safeParse(data);
+  if (result.success) return result.data;
+  logger.warn("[entity] schema parse failed", { entity: "video-post-create-input" });
+  return null;
+}
+
 export const updatePostInputSchema = z.object({
   body: z.string().trim().min(1).max(280),
 });

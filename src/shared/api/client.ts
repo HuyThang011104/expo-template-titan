@@ -21,6 +21,12 @@ export type RequestOptions = {
   /** Object becomes `JSON.stringify` output (+ `Content-Type`); strings pass through. */
   body?: unknown;
   timeoutMs?: number;
+  /**
+   * Caller-owned abort signal, composed with `timeoutMs`. Aborting it rejects
+   * with `ABORTED` (callers keep the draft); the internal timeout still maps
+   * to `TIMEOUT`.
+   */
+  signal?: AbortSignal;
   /** Defaults to `true` — attaches Bearer and refreshes once on 401. */
   auth?: boolean;
   /**
@@ -51,13 +57,24 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
     headers,
     body,
     timeoutMs = DEFAULT_TIMEOUT_MS,
+    signal: externalSignal,
     auth = true,
     fetchImpl = env.apiMock ? getMockFetch() : globalThis.fetch,
   } = options;
 
   const url = joinUrl(path);
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+  const onExternalAbort = (): void => controller.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) controller.abort();
+    else
+      externalSignal.addEventListener("abort", onExternalAbort, { once: true });
+  }
 
   try {
     const requestHeaders: Record<string, string> = { ...(headers ?? {}) };
@@ -88,6 +105,14 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
       response = await doFetch(url, init);
     } catch (error) {
       if (controller.signal.aborted) {
+        if (!timedOut) {
+          throw new ApiError({
+            status: null,
+            code: "ABORTED",
+            url: path,
+            message: `[api] Request aborted: ${method} ${path}`,
+          });
+        }
         throw new ApiError({
           status: null,
           code: "TIMEOUT",
@@ -136,6 +161,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
     return parsed as T;
   } finally {
     clearTimeout(timer);
+    externalSignal?.removeEventListener("abort", onExternalAbort);
   }
 }
 

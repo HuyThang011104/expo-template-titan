@@ -88,6 +88,8 @@ export type VideoDraftStore = {
     nextExport: VideoDraftExport | null,
   ): Promise<VideoDraft>;
   deleteDraft(userId: string, draftId: string): Promise<void>;
+  /** Remove every draft + export for one user (Drafts "Delete all"). */
+  deleteAllDrafts(userId: string): Promise<void>;
 };
 
 /** Real filesystem adapter for expo-file-system SDK 57 (`File`/`Directory`). */
@@ -234,6 +236,23 @@ export function createVideoDraftStore(
     }
   }
 
+  async function removeDraft(userId: string, draftId: string): Promise<void> {
+    assertDraftId(draftId);
+    const userKey = buildUserKey(userId);
+    const index = await readIndex(userId);
+    await writeIndex(
+      userId,
+      index.filter((entry) => entry.id !== draftId),
+    );
+    await storage.remove(draftStorageKey(userKey, draftId));
+
+    const paths = draftPaths(rootUri, userKey, draftId);
+    await fs.deleteDirectory(paths.directory);
+    await fs.deleteFile(paths.exportFile);
+    await fs.deleteFile(paths.exportTmp);
+    await fs.deleteFile(paths.coverTmp);
+  }
+
   return {
     paths: pathsFor,
 
@@ -323,21 +342,13 @@ export function createVideoDraftStore(
       return validated;
     },
 
-    async deleteDraft(userId, draftId) {
-      assertDraftId(draftId);
-      const userKey = buildUserKey(userId);
-      const index = await readIndex(userId);
-      await writeIndex(
-        userId,
-        index.filter((entry) => entry.id !== draftId),
-      );
-      await storage.remove(draftStorageKey(userKey, draftId));
+    deleteDraft: removeDraft,
 
-      const paths = draftPaths(rootUri, userKey, draftId);
-      await fs.deleteDirectory(paths.directory);
-      await fs.deleteFile(paths.exportFile);
-      await fs.deleteFile(paths.exportTmp);
-      await fs.deleteFile(paths.coverTmp);
+    async deleteAllDrafts(userId) {
+      const index = await readIndex(userId);
+      for (const entry of index) {
+        await removeDraft(userId, entry.id);
+      }
     },
   };
 }

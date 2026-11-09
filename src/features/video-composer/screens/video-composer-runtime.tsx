@@ -9,10 +9,9 @@
  */
 
 import { useCameraPermissions, useMicrophonePermissions } from "expo-camera";
-import * as Device from "expo-device";
 import { Directory, File, Paths } from "expo-file-system";
 import { router } from "expo-router";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Linking, StyleSheet, View } from "react-native";
 
 import { useMe } from "@/entities/user";
@@ -26,10 +25,9 @@ import {
   type CapturePermission,
 } from "../components/capture-step";
 import { EditStep } from "../components/edit-step";
+import { PublishStep } from "../components/publish-step";
 import { TrimStep } from "../components/trim-step";
-import { useExport } from "../hooks/use-export";
 import { useVideoDraft } from "../hooks/use-video-draft";
-import type { VideoComposerError } from "../lib/errors";
 import { VIDEO_LIMITS } from "../lib/limits";
 import {
   buildUserKey,
@@ -41,7 +39,6 @@ import { validateSource } from "../lib/validate-source";
 import type {
   VideoComposerParams,
   VideoDraft,
-  VideoDraftExport,
   VideoDraftSource,
 } from "../types";
 
@@ -79,13 +76,6 @@ function mimeForSource(uri: string, fallback?: string): string {
     default:
       return "video/mp4";
   }
-}
-
-function formatDuration(ms: number): string {
-  const totalSeconds = Math.max(0, Math.floor(ms / 1000));
-  return `${String(Math.floor(totalSeconds / 60)).padStart(2, "0")}:${String(
-    totalSeconds % 60,
-  ).padStart(2, "0")}`;
 }
 
 export default function VideoComposerRuntime({
@@ -134,15 +124,66 @@ function VideoComposerRuntimeInner({
     draftId: params.draftId,
   });
   const [showCapture, setShowCapture] = useState(params.draftId === undefined);
-  const [showExport, setShowExport] = useState(false);
   const [busy, setBusy] = useState(false);
   const [ingestError, setIngestError] = useState<string | null>(null);
   const libraryOpenedRef = useRef(false);
+  const resumeAdjustedRef = useRef(false);
+  const publishFailedRef = useRef(false);
+  const [duplicateWarning, setDuplicateWarning] = useState(false);
 
   const handleClose = useCallback(() => {
     void flush();
     dismissComposer();
   }, [flush]);
+
+  const handlePublishFailed = useCallback(() => {
+    publishFailedRef.current = true;
+  }, []);
+
+  /**
+   * Editing after a failed publish means the same Idempotency-Key could replay
+   * the original server post and silently drop the edit (§11.4). Mint a new key
+   * on the first edit and warn about a possible duplicate.
+   */
+  const handleDraftUpdate = useCallback(
+    (updater: (current: VideoDraft) => VideoDraft) => {
+      if (publishFailedRef.current) {
+        publishFailedRef.current = false;
+        update((current) => ({
+          ...updater(current),
+          clientPostId: createDraftId(),
+        }));
+        setDuplicateWarning(true);
+        return;
+      }
+      update(updater);
+    },
+    [update],
+  );
+
+  const handlePosted = useCallback(async () => {
+    try {
+      await discard();
+    } catch {
+      // The post is live; a failed local cleanup is handled by app-start cleanup.
+    }
+    dismissComposer();
+  }, [discard]);
+
+  // Resume rule (§9.4): a draft saved on the publish step without a usable
+  // export lands back on Edit instead of pretending it can post. Only the
+  // first load is adjusted; navigating to Publish afterwards is intentional.
+  useEffect(() => {
+    if (resumeAdjustedRef.current) return;
+    if (!draft) return;
+    resumeAdjustedRef.current = true;
+    if (params.draftId === undefined) return;
+    const noUsableExport =
+      !draft.export || draft.export.status !== "ready";
+    if (draft.lastStep === "publish" && noUsableExport) {
+      changeStep("edit");
+    }
+  }, [changeStep, draft, params.draftId]);
 
   const ingestSource = useCallback(
     async (uri: string, mimeType: string): Promise<void> => {
@@ -317,10 +358,10 @@ function VideoComposerRuntimeInner({
             trim={draft.trim}
             coverTimeMs={draft.cover.timeMs}
             onTrimChange={(trim) => {
-              update((current) => ({ ...current, trim }));
+              handleDraftUpdate((current) => ({ ...current, trim }));
             }}
             onCoverChange={(timeMs) => {
-              update((current) => ({ ...current, cover: { timeMs } }));
+              handleDraftUpdate((current) => ({ ...current, cover: { timeMs } }));
             }}
             onNext={() => changeStep("edit")}
             onBack={() => setShowCapture(true)}
@@ -346,16 +387,22 @@ function VideoComposerRuntimeInner({
       );
     }
 
-    if (showExport) {
+    if (draft.lastStep === "publish") {
       return (
-        <ExportStep
+        <PublishStep
           draft={draft}
           userId={userId}
+          update={handleDraftUpdate}
           saveExport={saveExport}
           flush={flush}
-          saveErrorMessage={saveError?.message ?? null}
-          onBack={() => setShowExport(false)}
+          onBack={() => changeStep("edit")}
           onClose={handleClose}
+          onChangeCover={() => changeStep("trim")}
+          onPosted={() => {
+            void handlePosted();
+          }}
+          onPublishFailed={handlePublishFailed}
+          duplicateWarning={duplicateWarning}
         />
       );
     }
@@ -363,12 +410,9 @@ function VideoComposerRuntimeInner({
     return (
       <EditStep
         draft={draft}
-        update={update}
-        onBack={() => {
-          setShowExport(false);
-          changeStep("trim");
-        }}
-        onNext={() => setShowExport(true)}
+        update={handleDraftUpdate}
+        onBack={() => changeStep("trim")}
+        onNext={() => changeStep("publish")}
         onClose={handleClose}
         saveErrorMessage={saveError?.message ?? null}
         audioWarning={audioWarning}
@@ -415,166 +459,6 @@ function VideoComposerRuntimeInner({
         </View>
       ) : null}
     </View>
-  );
-}
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-function exportErrorMessage(error: VideoComposerError | null): string | null {
-  if (!error) return null;
-  const key = `videoExport.errors.${error.code}`;
-  const translated = t(key);
-  return translated === key ? error.message : translated;
-}
-
-function ExportStep({
-  draft,
-  userId,
-  saveExport,
-  flush,
-  saveErrorMessage,
-  onBack,
-  onClose,
-}: {
-  draft: VideoDraft;
-  userId: string;
-  saveExport: (next: VideoDraftExport | null) => Promise<VideoDraft | null>;
-  flush: () => Promise<void>;
-  saveErrorMessage: string | null;
-  onBack: () => void;
-  onClose: () => void;
-}) {
-  const theme = useTheme();
-  const durationMs = draft.trim.endMs - draft.trim.startMs;
-  const paths = useMemo(
-    () => draftPaths(Paths.document.uri, buildUserKey(userId), draft.id),
-    [draft.id, userId],
-  );
-  const exporter = useExport({
-    draft,
-    paths,
-    saveExport,
-    totalMemory: Device.totalMemory,
-  });
-  const exporting = exporter.status === "exporting";
-  const ready = exporter.status === "ready";
-  const hasReadyExport = draft.export?.status === "ready";
-  const exportLabel = exporting
-    ? t("videoExport.exporting")
-    : hasReadyExport || ready
-      ? t("videoExport.reExport")
-      : t("videoExport.export");
-  const errorMessage = exportErrorMessage(exporter.error);
-  const progressPercent = Math.round(exporter.progress * 100);
-
-  const handleExport = useCallback(() => {
-    void (async () => {
-      await flush();
-      await exporter.start();
-    })();
-  }, [exporter, flush]);
-
-  return (
-    <Screen header={false} testID="video-export-step">
-      <View style={[styles.center, { gap: theme.space[3] }]}>
-        <Text variant="title">
-          {ready ? t("videoExport.readyTitle") : t("videoExport.title")}
-        </Text>
-        <Text variant="body" color="textSecondary">
-          {ready
-            ? t("videoExport.readyBody")
-            : exporting
-              ? t("videoExport.exportingBody")
-              : t("videoExport.body")}
-        </Text>
-        <Text variant="caption" color="textTertiary">
-          {`${draft.source.width}×${draft.source.height} · ${formatDuration(durationMs)}`}
-        </Text>
-
-        <View
-          accessibilityRole="progressbar"
-          accessibilityLabel={t("videoExport.progressLabel")}
-          accessibilityValue={{ min: 0, max: 100, now: progressPercent }}
-          testID="video-export-progress"
-          style={[
-            styles.progressTrack,
-            {
-              backgroundColor: theme.color.surfaceMuted,
-              borderRadius: theme.radius.md,
-            },
-          ]}
-        >
-          <View
-            style={[
-              styles.progressFill,
-              {
-                width: `${progressPercent}%` as `${number}%`,
-                backgroundColor: theme.color.primary,
-                borderRadius: theme.radius.md,
-              },
-            ]}
-          />
-        </View>
-
-        {errorMessage ? (
-          <Text
-            variant="caption"
-            color="danger"
-            testID="video-export-error"
-          >
-            {errorMessage}
-          </Text>
-        ) : null}
-        {saveErrorMessage ? (
-          <Text variant="caption" color="danger">
-            {saveErrorMessage}
-          </Text>
-        ) : null}
-        {ready && exporter.result ? (
-          <Text
-            variant="caption"
-            color="textSecondary"
-            testID="video-export-result"
-          >
-            {`${formatBytes(exporter.result.fileSize)} · ${formatDuration(exporter.result.durationMs)}`}
-          </Text>
-        ) : null}
-
-        <Button
-          title={exportLabel}
-          onPress={handleExport}
-          disabled={exporting}
-          loading={exporting}
-          testID="video-export-button"
-        />
-        {exporting ? (
-          <Button
-            title={t("videoExport.cancel")}
-            variant="danger"
-            onPress={exporter.cancel}
-            testID="video-export-cancel"
-          />
-        ) : null}
-        <Button
-          title={t("videoTrim.back")}
-          variant="secondary"
-          onPress={onBack}
-          disabled={exporting}
-          testID="video-export-back"
-        />
-        <Button
-          title={t("videoComposer.close")}
-          variant="ghost"
-          onPress={onClose}
-          disabled={exporting}
-          testID="video-composer-runtime-close"
-        />
-      </View>
-    </Screen>
   );
 }
 

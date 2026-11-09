@@ -351,7 +351,7 @@ describe("useExport", () => {
     const { options, files, saveExport, paths } = setup({}, "pending");
     const { result } = await renderHook(() => useExport(options));
 
-    let pending: Promise<void> | undefined;
+    let pending: Promise<unknown> | undefined;
     await act(async () => {
       pending = result.current.start();
       await Promise.resolve();
@@ -373,7 +373,7 @@ describe("useExport", () => {
     const { options, notifyAppState } = setup({}, "pending");
     const { result } = await renderHook(() => useExport(options));
 
-    let pending: Promise<void> | undefined;
+    let pending: Promise<unknown> | undefined;
     await act(async () => {
       pending = result.current.start();
       await Promise.resolve();
@@ -413,7 +413,7 @@ describe("useExport", () => {
     const { options } = setup({}, "pending");
     const { result } = await renderHook(() => useExport(options));
 
-    let pending: Promise<void> | undefined;
+    let pending: Promise<unknown> | undefined;
     await act(async () => {
       pending = result.current.start();
       await Promise.resolve();

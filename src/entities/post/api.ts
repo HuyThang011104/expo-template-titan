@@ -10,10 +10,21 @@ import { endpoints } from "@/shared/api/endpoints";
 import { logger } from "@/shared/observability/logger";
 
 import type { FeedWireItem, Post } from "./model";
-import { parseFeedWireItem, parsePost } from "./schema";
+import {
+  parseFeedWireItem,
+  parsePost,
+  type CreateVideoPostInput,
+} from "./schema";
 
 export type FetchOptions = {
   fetchImpl?: typeof fetch;
+};
+
+export type CreateVideoPostOptions = FetchOptions & {
+  /** Same key for every retry of the same draft (`draft.clientPostId`). */
+  idempotencyKey: string;
+  timeoutMs?: number;
+  signal?: AbortSignal;
 };
 
 /** GET `/posts/:id` → `Post | null`. */
@@ -54,6 +65,39 @@ export async function createPostRemote(
     endpoints.createPost(),
     { body, mediaIds },
     { fetchImpl: opts.fetchImpl },
+  );
+  return parsePost(data);
+}
+
+/**
+ * POST `/posts` for a video post (spec §11.3/§12.3).
+ * Sends the video media id plus cover metadata and the `Idempotency-Key`
+ * header. Throws on transport/HTTP errors; `null` only when the response
+ * failed schema validation.
+ */
+export async function createVideoPostRemote(
+  input: CreateVideoPostInput,
+  opts: CreateVideoPostOptions,
+): Promise<Post | null> {
+  const data = await client.post<unknown>(
+    endpoints.createPost(),
+    {
+      body: input.body,
+      mediaIds: [input.videoMediaId],
+      video: {
+        durationMs: input.durationMs,
+        width: input.width,
+        height: input.height,
+        coverMediaId: input.coverMediaId,
+        hasAudio: input.hasAudio,
+      },
+    },
+    {
+      fetchImpl: opts.fetchImpl,
+      timeoutMs: opts.timeoutMs ?? 30_000,
+      signal: opts.signal,
+      headers: { "Idempotency-Key": opts.idempotencyKey },
+    },
   );
   return parsePost(data);
 }

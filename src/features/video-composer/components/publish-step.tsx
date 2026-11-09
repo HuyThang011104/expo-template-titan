@@ -1,0 +1,441 @@
+/**
+ * Publish stage (VC4.2, spec §4.8).
+ *
+ * Caption + cover + duration/size/audio summary, then Post:
+ * - `not_exported`/`stale` → export first, then upload.
+ * - `ready` → upload the existing MP4/cover.
+ * - offline → Post disabled with a connect message; the draft stays open.
+ * - export progress has its own Cancel; upload shows "Posting…" and keeps the
+ *   app awake. App background aborts and keeps the draft (see hooks).
+ */
+
+import { Image } from "expo-image";
+import { useKeepAwake } from "expo-keep-awake";
+import { Paths } from "expo-file-system";
+import * as Device from "expo-device";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Pressable, StyleSheet, View } from "react-native";
+
+import { t } from "@/shared/i18n";
+import { useIsOffline } from "@/shared/network/use-is-offline";
+import {
+  Button,
+  Screen,
+  Text,
+  TextArea,
+  useTheme,
+} from "@/shared/ui";
+
+import type { PublishError } from "../api/publish";
+import { useExport } from "../hooks/use-export";
+import { usePublishVideo } from "../hooks/use-publish-video";
+import type { VideoComposerError } from "../lib/errors";
+import { buildUserKey, draftPaths } from "../lib/paths";
+import { trimDurationMs } from "../lib/trim";
+import type { VideoDraft, VideoDraftAudio, VideoDraftExport } from "../types";
+
+export type PublishStepProps = {
+  draft: VideoDraft;
+  userId: string;
+  update: (updater: (draft: VideoDraft) => VideoDraft) => void;
+  saveExport: (next: VideoDraftExport | null) => Promise<VideoDraft | null>;
+  flush: () => Promise<void>;
+  onBack: () => void;
+  onClose: () => void;
+  onChangeCover: () => void;
+  onPosted: () => void;
+  /** Fired once per failed upload so the editor can mint a new idempotency key. */
+  onPublishFailed?: () => void;
+  /** Shown when an edit after a failed publish may create a duplicate. */
+  duplicateWarning?: boolean;
+  fetchImpl?: typeof fetch;
+};
+
+function formatClock(ms: number): string {
+  const totalSeconds = Math.max(0, Math.floor(ms / 1000));
+  return `${String(Math.floor(totalSeconds / 60)).padStart(2, "0")}:${String(
+    totalSeconds % 60,
+  ).padStart(2, "0")}`;
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes <= 0) return "—";
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function audioSummary(audio: VideoDraftAudio): string {
+  const parts: string[] = [];
+  if (audio.originalVolume > 0) parts.push(t("videoPublish.audioOriginal"));
+  if (audio.music) parts.push(t("videoPublish.audioMusic"));
+  if (audio.voice) parts.push(t("videoPublish.audioVoice"));
+  if (parts.length === 0) return t("videoPublish.audioNone");
+  return parts.join(" + ");
+}
+
+function publishErrorMessage(
+  error: PublishError | VideoComposerError | null,
+): string | null {
+  if (!error) return null;
+  const publishKey = `videoPublish.errors.${error.code}`;
+  const publishText = t(publishKey);
+  if (publishText !== publishKey) return publishText;
+  const exportKey = `videoExport.errors.${error.code}`;
+  const exportText = t(exportKey);
+  if (exportText !== exportKey) return exportText;
+  return error.message;
+}
+
+function isStale(draft: VideoDraft): boolean {
+  if (!draft.export) return false;
+  if (draft.export.status === "stale") return true;
+  return Date.parse(draft.updatedAt) > Date.parse(draft.export.createdAt);
+}
+
+function KeepAwakeWhileBusy({ busy }: { busy: boolean }) {
+  if (!busy) return null;
+  return <KeepAwakeActive />;
+}
+
+function KeepAwakeActive() {
+  useKeepAwake("video-publish");
+  return null;
+}
+
+export function PublishStep({
+  draft,
+  userId,
+  update,
+  saveExport,
+  flush,
+  onBack,
+  onClose,
+  onChangeCover,
+  onPosted,
+  onPublishFailed,
+  duplicateWarning = false,
+  fetchImpl,
+}: PublishStepProps) {
+  const theme = useTheme();
+  const offline = useIsOffline();
+  const paths = useMemo(
+    () => draftPaths(Paths.document.uri, buildUserKey(userId), draft.id),
+    [draft.id, userId],
+  );
+
+  const exporter = useExport({
+    draft,
+    paths,
+    saveExport,
+    totalMemory: Device.totalMemory,
+  });
+  const [posted, setPosted] = useState(false);
+  const publisher = usePublishVideo({
+    draft,
+    fetchImpl,
+    onSuccess: () => {
+      setPosted(true);
+      onPosted();
+    },
+  });
+
+  const failedReportedRef = useRef(false);
+  useEffect(() => {
+    if (publisher.status === "uploading") {
+      failedReportedRef.current = false;
+      return;
+    }
+    if (publisher.status === "failed" && !failedReportedRef.current) {
+      failedReportedRef.current = true;
+      onPublishFailed?.();
+    }
+  }, [onPublishFailed, publisher.status]);
+
+  const durationMs = trimDurationMs(draft.trim);
+  const exporting = exporter.status === "exporting";
+  const uploading = publisher.status === "uploading";
+  const busy = exporting || uploading;
+  const stale = isStale(draft);
+  const hasReadyExport = draft.export?.status === "ready" && !stale;
+  const error = publisher.error ?? exporter.error;
+  const errorMessage = publishErrorMessage(error);
+  const progressPercent = Math.round(exporter.progress * 100);
+  const coverReady =
+    (draft.export !== null && !stale) || exporter.status === "ready";
+
+  async function handlePost(): Promise<void> {
+    if (offline || busy || posted) return;
+
+    let exportPath =
+      hasReadyExport && draft.export ? draft.export.path : null;
+    if (!exportPath) {
+      const finished = await exporter.start();
+      if (!finished) return;
+      exportPath = finished.path;
+    }
+
+    // Persist the latest caption before the upload starts (auto-save flush).
+    await flush();
+    await publisher.publish(exportPath, paths.cover);
+  }
+
+  const postLabel = uploading
+    ? t("videoPublish.posting")
+    : exporting
+      ? t("videoPublish.exporting")
+      : t("videoPublish.post");
+
+  return (
+    <Screen header={false} testID="video-publish-step">
+      <View style={[styles.root, { padding: theme.space[4] }]}>
+        <View style={styles.topBar}>
+          <Button
+            title={t("videoTrim.back")}
+            variant="ghost"
+            size="sm"
+            onPress={onBack}
+            disabled={busy}
+            testID="video-publish-back"
+          />
+          <Button
+            title={postLabel}
+            size="sm"
+            onPress={() => {
+              void handlePost();
+            }}
+            disabled={offline || busy || posted}
+            loading={uploading || exporting}
+            testID="video-publish-button"
+          />
+        </View>
+
+        <View style={styles.content}>
+          <View
+            style={[
+              styles.cover,
+              {
+                backgroundColor: theme.color.surfaceMuted,
+                borderRadius: theme.radius.md,
+              },
+            ]}
+          >
+            {coverReady ? (
+              <Image
+                source={{ uri: paths.cover }}
+                style={styles.coverImage}
+                contentFit="cover"
+                testID="video-publish-cover"
+              />
+            ) : (
+              <View style={styles.coverPlaceholder}>
+                <Text variant="caption" color="textTertiary">
+                  {t("videoPublish.coverPending")}
+                </Text>
+              </View>
+            )}
+          </View>
+
+          <TextArea
+            label={t("videoPublish.caption")}
+            placeholder={t("videoPublish.captionPlaceholder")}
+            value={draft.caption}
+            onChangeText={(caption) =>
+              update((current) => ({ ...current, caption }))
+            }
+            maxLength={280}
+            counter
+            editable={!busy}
+            testID="video-publish-caption"
+          />
+
+          <View style={styles.summary}>
+            <SummaryRow
+              label={t("videoPublish.cover")}
+              value={t("videoPublish.changeCover")}
+              onPress={onChangeCover}
+              disabled={busy}
+              testID="video-cover-change"
+            />
+            <SummaryRow
+              label={t("videoPublish.duration")}
+              value={formatClock(durationMs)}
+            />
+            <SummaryRow
+              label={t("videoPublish.size")}
+              value={formatBytes(
+                hasReadyExport ? (draft.export?.fileSize ?? 0) : 0,
+              )}
+            />
+            <SummaryRow
+              label={t("videoPublish.audio")}
+              value={audioSummary(draft.audio)}
+            />
+          </View>
+
+          <View
+            accessibilityRole="progressbar"
+            accessibilityLabel={t("videoExport.progressLabel")}
+            accessibilityValue={{ min: 0, max: 100, now: progressPercent }}
+            testID="video-export-progress"
+            style={[
+              styles.progressTrack,
+              {
+                backgroundColor: theme.color.surfaceMuted,
+                borderRadius: theme.radius.md,
+              },
+            ]}
+          >
+            <View
+              style={[
+                styles.progressFill,
+                {
+                  width: `${progressPercent}%` as `${number}%`,
+                  backgroundColor: theme.color.primary,
+                  borderRadius: theme.radius.md,
+                },
+              ]}
+            />
+          </View>
+
+          <Text variant="caption" color="textSecondary" testID="video-publish-status">
+            {exporting
+              ? t("videoPublish.exportingBody")
+              : uploading
+                ? t("videoPublish.uploadingBody")
+                : hasReadyExport
+                  ? t("videoPublish.readyBody")
+                  : t("videoPublish.notExportedBody")}
+          </Text>
+
+          {offline ? (
+            <Text variant="caption" color="warning" testID="video-publish-offline">
+              {t("videoPublish.offline")}
+            </Text>
+          ) : null}
+          {duplicateWarning ? (
+            <Text
+              variant="caption"
+              color="warning"
+              testID="video-publish-duplicate-warning"
+            >
+              {t("videoPublish.duplicateWarning")}
+            </Text>
+          ) : null}
+          {errorMessage ? (
+            <Text variant="caption" color="danger" testID="video-publish-error">
+              {errorMessage}
+            </Text>
+          ) : null}
+
+          {exporting ? (
+            <Button
+              title={t("videoExport.cancel")}
+              variant="danger"
+              onPress={exporter.cancel}
+              testID="video-export-cancel"
+            />
+          ) : null}
+          <Button
+            title={t("videoComposer.close")}
+            variant="ghost"
+            onPress={onClose}
+            disabled={busy}
+            testID="video-publish-close"
+          />
+        </View>
+      </View>
+
+      <KeepAwakeWhileBusy busy={busy} />
+    </Screen>
+  );
+}
+
+function SummaryRow({
+  label,
+  value,
+  onPress,
+  disabled = false,
+  testID,
+}: {
+  label: string;
+  value: string;
+  onPress?: () => void;
+  disabled?: boolean;
+  testID?: string;
+}) {
+  const theme = useTheme();
+  const content = (
+    <View style={styles.summaryRow}>
+      <Text variant="caption" color="textSecondary">
+        {label}
+      </Text>
+      <Text variant="caption" color="textPrimary">
+        {value}
+      </Text>
+    </View>
+  );
+  if (!onPress) return content;
+  return (
+    <Pressable
+      testID={testID}
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityRole="button"
+      accessibilityState={{ disabled }}
+      style={{
+        borderRadius: theme.radius.sm,
+        opacity: disabled ? 0.6 : 1,
+      }}
+    >
+      {content}
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+    gap: 12,
+  },
+  topBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  content: {
+    flex: 1,
+    gap: 12,
+  },
+  cover: {
+    alignSelf: "center",
+    width: 144,
+    aspectRatio: 9 / 16,
+    overflow: "hidden",
+  },
+  coverImage: {
+    width: "100%",
+    height: "100%",
+  },
+  coverPlaceholder: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    padding: 8,
+  },
+  summary: {
+    gap: 6,
+  },
+  summaryRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  progressTrack: {
+    width: "100%",
+    height: 8,
+    overflow: "hidden",
+  },
+  progressFill: {
+    height: "100%",
+  },
+});

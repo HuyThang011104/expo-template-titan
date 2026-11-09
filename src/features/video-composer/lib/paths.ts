@@ -104,6 +104,22 @@ function joinUri(base: string, ...parts: string[]): string {
   ].join("/");
 }
 
+export type VideoUserPaths = {
+  draftsDirectory: string;
+  exportsDirectory: string;
+};
+
+/** Per-user roots used by listing and cleanup (no draftId required). */
+export function userVideoPaths(
+  rootUri: string,
+  userKey: string,
+): VideoUserPaths {
+  return {
+    draftsDirectory: joinUri(rootUri, "video-drafts", userKey),
+    exportsDirectory: joinUri(rootUri, "video-exports", userKey),
+  };
+}
+
 export function draftPaths(
   rootUri: string,
   userKey: string,

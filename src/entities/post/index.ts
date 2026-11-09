@@ -11,20 +11,24 @@ export type { FeedWireItem, Post, PostId, PostMedia, PostMediaKind } from "./mod
 export type { PostVideo as PostVideoMeta } from "./video";
 export {
   createPostRemote,
+  createVideoPostRemote,
   deletePostRemote,
   fetchPost,
   fetchUserPostsRemote,
   likePostRemote,
   updatePostRemote,
+  type CreateVideoPostOptions,
   type FetchOptions as PostFetchOptions,
   type UserPostsPage as UserPostsRemotePage,
 } from "./api";
 // Parses wire feed items + composer/edit input + rich text; raw zod schemas stay private.
 export {
   parseCreatePostInput,
+  parseCreateVideoPostInput,
   parseFeedWireItem,
   parseUpdatePostInput,
   type CreatePostInput,
+  type CreateVideoPostInput,
   type UpdatePostInput,
 } from "./schema";
 export { parseRichText, type RichSegment } from "./rich-text";

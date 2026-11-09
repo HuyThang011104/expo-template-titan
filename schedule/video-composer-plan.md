@@ -15,6 +15,8 @@
 | Nền tảng | Expo SDK 57, RN 0.86.3, React 19.2.3, New Architecture, dev build, iOS 16.4+, Android API 28+ |
 | Không hỗ trợ | Web, Expo Go, simulator/emulator là môi trường nghiệm thu |
 
+> **Tiến độ Phase 4 (2026-11-09):** code VC4.1–VC4.3 đã landed: upload video (`uploadVideoMedia`, metadata multipart, timeout 10 phút, không auto-retry) + `createVideoPostRemote` (`Idempotency-Key`, `video` body, schema riêng) + publish orchestration cover → video → post với map lỗi §11.5; publish screen (export → upload, offline, retry, keep-awake, abort khi background, resume rule §9.4); drafts screen (list/resume/delete/delete-all, max 20, cleanup một lần/ngày lúc app start); `client.RequestOptions.signal` compose với timeout. `typecheck`/`lint`/`lint:boundaries`/`check:tokens` xanh; test mới (publish, upload-video, publish-step, drafts, cleanup, schema) 22/22 pass; toàn bộ `src/features/video-composer` 142/142 pass. **Chưa chạy:** device gate publish/upload thật + kill/resume sau upload — cần máy thật + backend. **Chưa làm:** VC4.4 contract sync (chờ backend chốt OpenAPI).
+>
 > **Tiến độ Phase 3 (2026-11-09):** code VC3.1–VC3.3 đã landed: catalog 10 track m4a dev-only (synthetic, CC0, `assets/music/LICENSE`), copy asset vào draft, audio sheet (original/music volume + preview, voice-over 3-2-1, audio session), export multi-track sau `VIDEO_MULTITRACK_AUDIO`, và bỏ music/voice + warning khi file mất. `typecheck`/`lint`/`lint:boundaries`/`check:tokens` xanh; 109 test `src/features/video-composer` pass. **Chưa chạy:** audio acceptance gate VC3.3 trên máy thật (drift < 100 ms, loa/tai nghe/Bluetooth, interrupt cuộc gọi) — cần device.
 >
 > **Tiến độ Phase 2 (2026-11-09):** code VC2.1–VC2.3 đã landed: pure overlay model/geometry/draw dùng chung preview + export, asset registry base64 (3 font OFL + 3 pack × 8 sticker CC0), edit stage với text sheet/gesture/undo-redo/fit, sticker sheet và draw static. `typecheck`/`lint`/`lint:boundaries`/`check:tokens` xanh; `pnpm test` riêng `src/features/video-composer` 81/81 pass. **Chưa chạy:** device gate WYSIWYG (drag ≥ 50 fps, overlay preview/export lệch ≤ 1 px) — cần máy thật.
@@ -1220,6 +1222,12 @@ Quay 60s; 4K ngang trim 37s fit cover/contain; text tiếng Việt + emoji + sti
 | # | Ngày | Quyết định | Lý do |
 |---|---|---|---|
 | 1 | 2026-11-09 | VC1.6 transport gọi `buildComposition` với `SILENT_AUDIO` (video item `audio: false`, không music/voice). `buildComposition` vẫn hỗ trợ original/music/voice theo §10.1; VC3.3 bật audio sau gate. | Phase 1 là "export silent" (§18 rollout / bảng PR); tránh ship audio chưa qualify. |
+| 2 | 2026-11-09 | VC4.2 "Change cover" quay về Trim để dùng cover sheet sẵn có (không nhân đôi sheet ở Publish); draft thành `stale` và lần Post kế tiếp export lại. | Tránh hai nguồn chọn cover lệch nhau; Trim đã có 10 frame + mapping composition. |
+| 3 | 2026-11-09 | Publish thành công: `addCreatedPost` → xóa draft → đóng modal ngay; không có toast vì kernel chưa có toast primitive trong `@/shared/ui`. | Không thêm surface UI ngoài spec; feed/detail cập nhật nhờ canonical cache. |
+| 4 | 2026-11-09 | `client.RequestOptions.signal` compose với `timeoutMs`; abort của caller map `ABORTED` (không nhầm với `TIMEOUT`). | Cần abort upload khi app background nhưng vẫn giữ timeout 10 phút cho upload. |
+| 5 | 2026-11-09 | VC4.4 chưa làm: giữ handwritten contract + mock. | Backend chưa chốt OpenAPI; `pnpm contract:sync` sẽ ghi đè ngoài phạm vi code. |
+| 6 | 2026-11-09 | Ở capture khi đã đủ 20 draft, composer hiện banner `DRAFT_LIMIT_REACHED`; người dùng mở Drafts từ Create menu để xóa (chưa có sheet chọn draft lồng trong capture). | Tránh một sheet chọn draft thứ hai trong luồng camera; `createDraft` đã chặn cứng ở 20. |
+| 7 | 2026-11-09 | Cleanup xóa mọi export không được index tham chiếu và cũ hơn 7 ngày; không prune thêm theo ngưỡng tổng 2 GB. | Bảo toàn export của draft còn tồn tại; ngưỡng 2 GB chỉ là biện pháp bổ sung, không bắt buộc để đúng §9.6. |
 
 Khi code buộc khác spec:
 1. Ghi vào bảng này.

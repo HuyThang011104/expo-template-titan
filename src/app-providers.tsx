@@ -7,6 +7,7 @@ import { KeyboardProvider } from "react-native-keyboard-controller";
 
 import { CHAT_OUTBOX_KIND, dispatchChatOutboxJob } from "@/features/chat";
 import { COMPOSER_OUTBOX_KIND, dispatchComposerOutboxJob } from "@/features/composer";
+import { VideoDraftCleanup } from "@/features/video-composer";
 import { logger } from "@/shared/observability/logger";
 import { SessionProvider } from "@/shared/auth";
 import { LocaleProvider } from "@/shared/i18n/locale-provider";
@@ -98,6 +99,8 @@ export function AppProviders({ children }: AppProvidersProps) {
                   <RealtimeProvider>
                     <NotificationsBootstrap />
                     <ObservabilityBootstrap />
+                    {/* Once/day draft cleanup; no UI, never blocks first paint. */}
+                    <VideoDraftCleanup />
                     {/* App-scope: never unmounts with a screen, never blocks cache. */}
                     <OfflineBanner />
                     {children}

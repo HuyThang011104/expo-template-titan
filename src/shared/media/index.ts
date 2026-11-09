@@ -11,7 +11,14 @@ export {
   type PickedMedia,
   type PickedMediaKind,
 } from "./picker";
-export { uploadMedia, type UploadedMedia, type UploadOptions } from "./upload";
+export {
+  uploadMedia,
+  uploadVideoMedia,
+  type UploadedMedia,
+  type UploadedVideo,
+  type UploadOptions,
+  type VideoUploadMetadata,
+} from "./upload";
 export {
   getLocalVideoMetadata,
   type LocalVideoMetadata,

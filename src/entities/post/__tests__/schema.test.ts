@@ -6,7 +6,11 @@
  */
 
 import { mockPost1 } from "../__fixtures__";
-import { parseFeedWireItem, parsePost } from "../schema";
+import {
+  parseCreateVideoPostInput,
+  parseFeedWireItem,
+  parsePost,
+} from "../schema";
 
 describe("parsePost", () => {
   it("accepts a valid post fixture", () => {
@@ -30,6 +34,38 @@ describe("parsePost", () => {
 
   it("returns null for non-array media", () => {
     expect(parsePost({ ...mockPost1, media: null })).toBeNull();
+  });
+});
+
+describe("parseCreateVideoPostInput", () => {
+  const valid = {
+    body: "Caption",
+    videoMediaId: "med_video",
+    coverMediaId: "med_cover",
+    durationMs: 37_000,
+    width: 1080,
+    height: 1920,
+    hasAudio: true,
+  };
+
+  it("accepts a valid video publish input and trims the body", () => {
+    expect(parseCreateVideoPostInput({ ...valid, body: "  Caption  " })).toEqual(
+      valid,
+    );
+  });
+
+  it("allows an empty caption", () => {
+    expect(parseCreateVideoPostInput({ ...valid, body: "" })?.body).toBe("");
+  });
+
+  it("rejects an out-of-range duration", () => {
+    expect(parseCreateVideoPostInput({ ...valid, durationMs: 999 })).toBeNull();
+    expect(parseCreateVideoPostInput({ ...valid, durationMs: 60_001 })).toBeNull();
+  });
+
+  it("requires both media ids", () => {
+    expect(parseCreateVideoPostInput({ ...valid, videoMediaId: "" })).toBeNull();
+    expect(parseCreateVideoPostInput({ ...valid, coverMediaId: "" })).toBeNull();
   });
 });
 

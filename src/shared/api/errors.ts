@@ -3,7 +3,14 @@
  * `status: null` without an HTTP response; messages never carry secrets.
  */
 
-export type ApiErrorCode = "NETWORK" | "TIMEOUT" | "HTTP" | "PARSE" | "UNAUTHORIZED";
+export type ApiErrorCode =
+  | "NETWORK"
+  | "TIMEOUT"
+  | "HTTP"
+  | "PARSE"
+  | "UNAUTHORIZED"
+  /** Caller aborted the request (e.g. app backgrounded during upload). */
+  | "ABORTED";
 
 type ApiErrorOptions = {
   status: number | null;
