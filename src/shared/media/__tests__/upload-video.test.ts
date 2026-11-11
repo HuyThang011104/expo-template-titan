@@ -1,37 +1,43 @@
 /**
- * VC4.1 video upload: metadata fields, 10-minute timeout path, and the
- * deliberate single attempt (a 100 MB file must not auto-resend).
- *
- * `client` is mocked so the test never pulls the auth/session module chain;
- * that module is covered by the shared upload test.
+ * P1 direct-to-Stream PUT: presigned headers only (never Bearer), progress
+ * forwarding, a single attempt, and status/abort mapping.
  */
 
-import type { PickedMedia } from "../picker";
-import { uploadVideoMedia } from "../upload";
+import * as FileSystem from "expo-file-system";
 
-const mockPost = jest.fn();
+import { ApiError, isApiError } from "../../api";
+import { putToUploadUrl, type UploadFile } from "../upload";
 
-jest.mock("../../api/client", () => ({
-  client: {
-    post: (...args: unknown[]) => mockPost(...args),
-  },
+jest.mock("expo-file-system", () => {
+  const upload = jest.fn(async () => ({
+    status: 200,
+    body: "",
+    headers: {},
+  }));
+  return {
+    UploadType: { BINARY_CONTENT: "BINARY_CONTENT" },
+    __upload: upload,
+    File: class {
+      uri: string;
+
+      upload = upload;
+
+      constructor(uri: string) {
+        this.uri = uri;
+      }
+    },
+  };
+});
+
+const expoUpload = (
+  FileSystem as unknown as { __upload: jest.Mock }
+).__upload;
+
+jest.mock("../../storage/secure", () => ({
+  getSecureItem: jest.fn(async () => null),
+  setSecureItem: jest.fn(async () => {}),
+  deleteSecureItem: jest.fn(async () => {}),
 }));
-
-const asset: PickedMedia = {
-  uri: "file:///data/export.mp4",
-  width: 1080,
-  height: 1920,
-  kind: "video",
-  mimeType: "video/mp4",
-};
-
-const metadata = {
-  durationMs: 37_000,
-  width: 1080,
-  height: 1920,
-  mimeType: "video/mp4",
-  hasAudio: true,
-};
 
 async function catchError(promise: Promise<unknown>): Promise<unknown> {
   try {
@@ -42,86 +48,137 @@ async function catchError(promise: Promise<unknown>): Promise<unknown> {
   throw new Error("expected promise to reject");
 }
 
-describe("uploadVideoMedia", () => {
-  beforeEach(() => {
-    mockPost.mockReset();
-  });
+const successUpload: UploadFile = async () => ({
+  status: 200,
+  body: "",
+  headers: {},
+});
 
-  it("posts to the video endpoint and parses the echoed metadata", async () => {
-    mockPost.mockResolvedValue({
-      mediaId: "med_video_1",
-      url: "https://cdn.example/video/1.mp4",
-      kind: "video",
-      durationMs: 37_000,
-      width: 1080,
-      height: 1920,
-      mimeType: "video/mp4",
-      hasAudio: true,
-      sizeBytes: 42_000_000,
+beforeEach(() => {
+  expoUpload.mockClear();
+});
+
+describe("putToUploadUrl", () => {
+  it("uses expo-file-system File.upload with PUT binary and presigned headers", async () => {
+    await putToUploadUrl({
+      fileUri: "file:///export.mp4",
+      uploadUrl: "https://upload.example/video",
+      headers: {
+        "Content-Type": "video/mp4",
+        Authorization: "Bearer should-not-leak",
+      },
+      onProgress: jest.fn(),
     });
 
-    const uploaded = await uploadVideoMedia(asset, metadata, {
-      fetchImpl: jest.fn(),
-    });
-
-    expect(uploaded).toEqual({
-      mediaId: "med_video_1",
-      url: "https://cdn.example/video/1.mp4",
-      kind: "video",
-      durationMs: 37_000,
-      width: 1080,
-      height: 1920,
-      mimeType: "video/mp4",
-      hasAudio: true,
-      sizeBytes: 42_000_000,
-    });
-
-    const [path, form, options] = mockPost.mock.calls[0] as [
+    expect(expoUpload).toHaveBeenCalledTimes(1);
+    const [url, options] = expoUpload.mock.calls[0] as [
       string,
-      FormData,
-      { timeoutMs: number },
+      {
+        httpMethod: string;
+        uploadType: string;
+        headers: Record<string, string>;
+        sessionType: string;
+        onProgress?: unknown;
+      },
     ];
-    expect(path).toBe("/uploads?kind=video");
-    expect(form).toBeInstanceOf(FormData);
-    expect(options.timeoutMs).toBe(600_000);
+    expect(url).toBe("https://upload.example/video");
+    expect(options.httpMethod).toBe("PUT");
+    expect(options.uploadType).toBe("BINARY_CONTENT");
+    expect(options.sessionType).toBe("foreground");
+    expect(options.headers).toEqual({ "Content-Type": "video/mp4" });
+    expect(options.onProgress).toEqual(expect.any(Function));
   });
 
-  it("falls back to request metadata when the server omits fields", async () => {
-    mockPost.mockResolvedValue({
-      mediaId: "med_video_2",
-      url: "https://cdn.example/video/2.mp4",
-      kind: "video",
-    });
-
-    const uploaded = await uploadVideoMedia(asset, metadata, {
-      fetchImpl: jest.fn(),
-    });
-
-    expect(uploaded.durationMs).toBe(37_000);
-    expect(uploaded.width).toBe(1080);
-    expect(uploaded.height).toBe(1920);
-    expect(uploaded.mimeType).toBe("video/mp4");
-    expect(uploaded.hasAudio).toBe(true);
-  });
-
-  it("does not auto-retry network failures", async () => {
-    mockPost.mockRejectedValue(new Error("down"));
-
-    const error = await catchError(
-      uploadVideoMedia(asset, metadata, { fetchImpl: jest.fn() }),
+  it("returns the upload result when the PUT succeeds", async () => {
+    const result = await putToUploadUrl(
+      {
+        fileUri: "file:///export.mp4",
+        uploadUrl: "https://upload.example/video",
+      },
+      { uploadFileImpl: successUpload },
     );
 
-    expect(error).toBeInstanceOf(Error);
-    expect(mockPost).toHaveBeenCalledTimes(1);
+    expect(result.status).toBe(200);
   });
 
-  it("surfaces a PARSE error for an invalid response", async () => {
-    mockPost.mockResolvedValue({ ok: true });
+  it("forwards presigned headers + progress and strips Authorization", async () => {
+    const onProgress = jest.fn();
+    const uploadFileImpl = jest.fn(async (input) => {
+      input.onProgress?.({ bytesSent: 25, totalBytes: 100 });
+      return { status: 200, body: "", headers: {} };
+    });
 
-    const error = await catchError(
-      uploadVideoMedia(asset, metadata, { fetchImpl: jest.fn() }),
+    await putToUploadUrl(
+      {
+        fileUri: "file:///export.mp4",
+        uploadUrl: "https://upload.example/video",
+        headers: {
+          "Content-Type": "video/mp4",
+          Authorization: "Bearer should-not-leak",
+        },
+        onProgress,
+      },
+      { uploadFileImpl },
     );
 
-    expect(error).toMatchObject({ code: "PARSE" });
+    const [input] = uploadFileImpl.mock.calls[0] as [
+      {
+        headers: Record<string, string>;
+        onProgress?: (progress: { bytesSent: number; totalBytes: number }) => void;
+      },
+    ];
+    expect(input.headers).toEqual({ "Content-Type": "video/mp4" });
+    expect(input.headers).not.toHaveProperty("Authorization");
+    expect(onProgress).toHaveBeenCalledWith({ bytesSent: 25, totalBytes: 100 });
+  });
+
+  it("does not auto-retry a network failure", async () => {
+    const uploadFileImpl = jest.fn(async () => {
+      throw new Error("down");
+    });
+
+    const error = await catchError(
+      putToUploadUrl(
+        { fileUri: "file:///export.mp4", uploadUrl: "https://upload.example/video" },
+        { uploadFileImpl },
+      ),
+    );
+
+    expect(isApiError(error)).toBe(true);
+    if (!isApiError(error)) return;
+    expect(error.code).toBe("NETWORK");
+    expect(uploadFileImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it("surfaces a non-2xx PUT status as ApiError HTTP", async () => {
+    const error = await catchError(
+      putToUploadUrl(
+        { fileUri: "file:///export.mp4", uploadUrl: "https://upload.example/video" },
+        {
+          uploadFileImpl: async () => ({ status: 403, body: "", headers: {} }),
+        },
+      ),
+    );
+
+    expect(error).toBeInstanceOf(ApiError);
+    expect(isApiError(error) ? error.status : null).toBe(403);
+    expect(isApiError(error) ? error.code : null).toBe("HTTP");
+  });
+
+  it("maps an AbortError to ABORTED", async () => {
+    const uploadFileImpl = jest.fn(async () => {
+      const abort = new Error("Aborted");
+      abort.name = "AbortError";
+      throw abort;
+    });
+
+    const error = await catchError(
+      putToUploadUrl(
+        { fileUri: "file:///export.mp4", uploadUrl: "https://upload.example/video" },
+        { uploadFileImpl },
+      ),
+    );
+
+    expect(isApiError(error) ? error.code : null).toBe("ABORTED");
   });
 });

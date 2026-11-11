@@ -21,8 +21,13 @@ jest.mock("react-native-skia-webgpu-video", () => ({
 }));
 
 const mockCreateVideoPostRemote = jest.fn();
-const mockUploadMedia = jest.fn();
-const mockUploadVideoMedia = jest.fn();
+const mockPresignImage = jest.fn();
+const mockPutImage = jest.fn();
+const mockConfirmImage = jest.fn();
+const mockInitVideo = jest.fn();
+const mockPutToUploadUrl = jest.fn();
+const mockNotifyUploaded = jest.fn();
+const mockPollUntilReady = jest.fn();
 
 jest.mock("@/entities/post", () => ({
   createVideoPostRemote: (...args: unknown[]) =>
@@ -31,8 +36,17 @@ jest.mock("@/entities/post", () => ({
 }));
 
 jest.mock("@/shared/media", () => ({
-  uploadMedia: (...args: unknown[]) => mockUploadMedia(...args),
-  uploadVideoMedia: (...args: unknown[]) => mockUploadVideoMedia(...args),
+  isMediaError: (error: unknown) =>
+    error !== null &&
+    typeof error === "object" &&
+    (error as { name?: string }).name === "MediaError",
+  presignImage: (...args: unknown[]) => mockPresignImage(...args),
+  putImage: (...args: unknown[]) => mockPutImage(...args),
+  confirmImage: (...args: unknown[]) => mockConfirmImage(...args),
+  initVideo: (...args: unknown[]) => mockInitVideo(...args),
+  putToUploadUrl: (...args: unknown[]) => mockPutToUploadUrl(...args),
+  notifyUploaded: (...args: unknown[]) => mockNotifyUploaded(...args),
+  pollUntilReady: (...args: unknown[]) => mockPollUntilReady(...args),
 }));
 
 const ROOT = "/data/Documents";
@@ -114,28 +128,89 @@ function publish(fetchImpl: typeof fetch = jest.fn()) {
 describe("publishVideoDraft", () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    mockUploadMedia.mockResolvedValue({ mediaId: "med_cover", url: "https://cdn/cover.jpg", kind: "image" });
-    mockUploadVideoMedia.mockResolvedValue({
+    mockPresignImage.mockResolvedValue({
+      mediaId: "med_cover",
+      status: "PENDING",
+      uploadUrl: "https://upload.example/cover",
+      headers: { "Content-Type": "image/jpeg" },
+      expiresAt: "2026-11-09T09:10:00.000Z",
+    });
+    mockPutImage.mockResolvedValue({ status: 200, body: "", headers: {} });
+    mockConfirmImage.mockResolvedValue({
+      mediaId: "med_cover",
+      status: "READY",
+      sizeBytes: 420_000,
+      changed: true,
+    });
+    mockInitVideo.mockResolvedValue({
       mediaId: "med_video",
-      url: "https://cdn/video.mp4",
-      kind: "video",
+      status: "PENDING",
+      streamUid: "stream-1",
+      uploadUrl: "https://upload.example/video",
+      expiresAt: "2026-11-09T09:30:00.000Z",
+    });
+    mockPutToUploadUrl.mockResolvedValue({ status: 200, body: "", headers: {} });
+    mockNotifyUploaded.mockResolvedValue({
+      mediaId: "med_video",
+      status: "PROCESSING",
+      changed: true,
+    });
+    mockPollUntilReady.mockResolvedValue({
+      mediaId: "med_video",
+      type: "VIDEO",
+      status: "READY",
+      visibility: "PUBLIC",
+      ownerId: USER_ID,
+      displayUrl: null,
+      failureReason: null,
     });
     mockCreateVideoPostRemote.mockResolvedValue(CREATED_POST);
   });
 
-  it("uploads cover then video then post with the idempotency key", async () => {
+  it("runs cover then video pipeline then post with the idempotency key", async () => {
     const post = await publish();
 
     expect(post.id).toBe("post_789");
-    expect(mockUploadMedia).toHaveBeenCalledTimes(1);
-    expect(mockUploadVideoMedia).toHaveBeenCalledTimes(1);
+    expect(mockPresignImage).toHaveBeenCalledTimes(1);
+    expect(mockPutImage).toHaveBeenCalledTimes(1);
+    expect(mockConfirmImage).toHaveBeenCalledTimes(1);
+    expect(mockInitVideo).toHaveBeenCalledTimes(1);
+    expect(mockPutToUploadUrl).toHaveBeenCalledTimes(1);
+    expect(mockNotifyUploaded).toHaveBeenCalledTimes(1);
+    expect(mockPollUntilReady).toHaveBeenCalledTimes(1);
     expect(mockCreateVideoPostRemote).toHaveBeenCalledTimes(1);
 
-    const coverOrder = mockUploadMedia.mock.invocationCallOrder[0] ?? 0;
-    const videoOrder = mockUploadVideoMedia.mock.invocationCallOrder[0] ?? 0;
-    const postOrder = mockCreateVideoPostRemote.mock.invocationCallOrder[0] ?? 0;
-    expect(coverOrder).toBeLessThan(videoOrder);
-    expect(videoOrder).toBeLessThan(postOrder);
+    const [presignInput, presignOptions] = mockPresignImage.mock.calls[0] as [
+      Record<string, unknown>,
+      { fetchImpl?: typeof fetch },
+    ];
+    expect(presignInput).toEqual({
+      mimeType: "image/jpeg",
+      ownerType: "USER",
+      ownerId: USER_ID,
+    });
+    expect(presignOptions.fetchImpl).toBeDefined();
+
+    const [putImageInput] = mockPutImage.mock.calls[0] as [
+      Record<string, unknown>,
+    ];
+    expect(putImageInput).toMatchObject({
+      fileUri: paths.cover,
+      uploadUrl: "https://upload.example/cover",
+      headers: { "Content-Type": "image/jpeg" },
+    });
+
+    const [initInput] = mockInitVideo.mock.calls[0] as [Record<string, unknown>];
+    expect(initInput).toEqual({ mimeType: "video/mp4" });
+    expect(initInput).not.toHaveProperty("schoolId");
+
+    const [putVideoInput] = mockPutToUploadUrl.mock.calls[0] as [
+      Record<string, unknown>,
+    ];
+    expect(putVideoInput).toMatchObject({
+      fileUri: paths.exportFile,
+      uploadUrl: "https://upload.example/video",
+    });
 
     const [input, options] = mockCreateVideoPostRemote.mock.calls[0] as [
       Record<string, unknown>,
@@ -153,7 +228,7 @@ describe("publishVideoDraft", () => {
   });
 
   it("maps a 413 on the cover to TOO_LARGE without uploading the video", async () => {
-    mockUploadMedia.mockRejectedValue(apiError(413, "HTTP"));
+    mockPutImage.mockRejectedValue(apiError(413, "HTTP"));
 
     const error = (await catchError(publish())) as PublishError;
 
@@ -161,19 +236,19 @@ describe("publishVideoDraft", () => {
     expect(error.code).toBe("TOO_LARGE");
     expect(error.retryable).toBe(false);
     expect(error.stage).toBe("cover");
-    expect(mockUploadVideoMedia).not.toHaveBeenCalled();
+    expect(mockInitVideo).not.toHaveBeenCalled();
     expect(mockCreateVideoPostRemote).not.toHaveBeenCalled();
   });
 
   it("keeps a video 5xx retryable and never calls the post endpoint", async () => {
-    mockUploadVideoMedia.mockRejectedValue(apiError(500, "HTTP"));
+    mockInitVideo.mockRejectedValue(apiError(500, "HTTP"));
 
     const error = (await catchError(publish())) as PublishError;
 
     expect(error.code).toBe("SERVER");
     expect(error.retryable).toBe(true);
     expect(error.stage).toBe("video");
-    expect(mockUploadVideoMedia).toHaveBeenCalledTimes(1);
+    expect(mockInitVideo).toHaveBeenCalledTimes(1);
     expect(mockCreateVideoPostRemote).not.toHaveBeenCalled();
   });
 

@@ -1975,13 +1975,33 @@ type MockMediaAsset = {
   expiresAt: string;
   thumbnailUrl: string;
   polls: number;
+  failureReason?: string | null;
 };
 
 let mockMediaSeq = 0;
 const mockMediaStore = new Map<string, MockMediaAsset>();
 
+const MOCK_VIDEO_INIT_LIMIT = 10;
+const MOCK_VIDEO_INIT_WINDOW_MS = 3_600_000;
+const mockVideoInitTimestamps: number[] = [];
+
 function newMockMediaId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${mockMediaSeq++}`;
+}
+
+function mockVideoInitRateLimit(now: number): number | null {
+  while (
+    mockVideoInitTimestamps.length > 0 &&
+    now - (mockVideoInitTimestamps[0] ?? now) > MOCK_VIDEO_INIT_WINDOW_MS
+  ) {
+    mockVideoInitTimestamps.shift();
+  }
+  if (mockVideoInitTimestamps.length >= MOCK_VIDEO_INIT_LIMIT) {
+    const oldest = mockVideoInitTimestamps[0] ?? now;
+    return Math.max(1, Math.ceil((oldest + MOCK_VIDEO_INIT_WINDOW_MS - now) / 1000));
+  }
+  mockVideoInitTimestamps.push(now);
+  return null;
 }
 
 function mockVideoInitResponse(bodyText: string | null): Response {
@@ -1995,9 +2015,30 @@ function mockVideoInitResponse(bodyText: string | null): Response {
   } catch {
     return jsonResponse({ message: "[mock] Invalid JSON" }, 400);
   }
+  const now = Date.now();
+  const retryAfterSeconds = mockVideoInitRateLimit(now);
+  if (retryAfterSeconds !== null) {
+    return new Response(
+      JSON.stringify({
+        success: false,
+        statusCode: 429,
+        path: "/api/media/videos/init",
+        timestamp: new Date(now).toISOString(),
+        code: "MEDIA.RATE_LIMITED",
+        metadata: { retryAfterSeconds },
+      }),
+      {
+        status: 429,
+        headers: {
+          "Content-Type": "application/json",
+          "Retry-After": String(retryAfterSeconds),
+        },
+      },
+    );
+  }
   const mediaId = newMockMediaId("media-video");
   const uploadUrl = `https://upload.mock/upload/${mediaId}`;
-  const expiresAt = new Date(Date.now() + 30 * 60_000).toISOString();
+  const expiresAt = new Date(now + 30 * 60_000).toISOString();
   mockMediaStore.set(mediaId, {
     type: "VIDEO",
     status: "PENDING",
@@ -2007,6 +2048,7 @@ function mockVideoInitResponse(bodyText: string | null): Response {
     expiresAt,
     thumbnailUrl: `https://picsum.photos/seed/${mediaId}/540/960`,
     polls: 0,
+    failureReason: mimeType === "video/x-mock-too-long" ? "VIDEO_TOO_LONG" : null,
   });
   return jsonResponse(
     apiEnvelope(
@@ -2091,7 +2133,9 @@ function mockMediaGetResponse(id: string): Response {
   if (!asset) return notFound("GET", `/api/media/${id}`);
   if (asset.status === "PROCESSING") {
     asset.polls += 1;
-    if (asset.polls >= 2) asset.status = "READY";
+    if (asset.polls >= 2) {
+      asset.status = asset.failureReason ? "FAILED" : "READY";
+    }
   }
   return jsonResponse(
     apiEnvelope(`/api/media/${id}`, {
@@ -2101,6 +2145,7 @@ function mockMediaGetResponse(id: string): Response {
       visibility: asset.visibility,
       ownerId: asset.ownerId,
       displayUrl: mockMediaDisplayUrl(asset, id),
+      failureReason: asset.failureReason ?? null,
     }),
     200,
   );

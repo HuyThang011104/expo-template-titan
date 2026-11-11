@@ -14,8 +14,16 @@ import {
   type Post,
 } from "@/entities/post";
 import { isApiError } from "@/shared/api/errors";
-import { uploadMedia, uploadVideoMedia } from "@/shared/media";
-import type { PickedMedia } from "@/shared/media/picker";
+import {
+  confirmImage,
+  initVideo,
+  isMediaError,
+  notifyUploaded,
+  pollUntilReady,
+  presignImage,
+  putImage,
+  putToUploadUrl,
+} from "@/shared/media";
 
 import { EXPORT_HEIGHT, EXPORT_WIDTH, hasAudibleAudio } from "../lib/composition";
 import type { VideoDraft } from "../types";
@@ -84,6 +92,38 @@ export function mapPublishError(
   stage: PublishStage,
 ): PublishError {
   if (isPublishError(error)) return error;
+
+  if (isMediaError(error)) {
+    if (error.code === "UPLOAD_EXPIRED") {
+      return new PublishError("FAILED", {
+        retryable: true,
+        stage,
+        message: "Upload link expired. Tap Post to start the upload again.",
+      });
+    }
+    if (error.code === "PROCESSING_TIMEOUT") {
+      return new PublishError("TIMEOUT", {
+        retryable: true,
+        stage,
+        message: "Video processing timed out. Retry in a moment.",
+      });
+    }
+    if (error.code === "SOFT_DELETED") {
+      return new PublishError("FAILED", {
+        retryable: false,
+        stage,
+        message: "This video is no longer available. Record it again.",
+      });
+    }
+    if (error.reason === "VIDEO_TOO_LONG") {
+      return new PublishError("TOO_LARGE", {
+        retryable: false,
+        stage,
+        message: DEFAULT_MESSAGES.TOO_LARGE,
+      });
+    }
+    return new PublishError("SERVER", { retryable: true, stage });
+  }
 
   if (isApiError(error)) {
     if (error.code === "ABORTED") {
@@ -176,26 +216,6 @@ export type PublishDraftVideoInput = {
   signal?: AbortSignal;
 };
 
-function publishVideoAsset(draft: VideoDraft, exportPath: string): PickedMedia {
-  return {
-    uri: exportPath,
-    width: EXPORT_WIDTH,
-    height: EXPORT_HEIGHT,
-    kind: "video",
-    mimeType: "video/mp4",
-  };
-}
-
-function publishCoverAsset(coverPath: string): PickedMedia {
-  return {
-    uri: coverPath,
-    width: EXPORT_WIDTH,
-    height: EXPORT_HEIGHT,
-    kind: "image",
-    mimeType: "image/jpeg",
-  };
-}
-
 /**
  * Upload cover + MP4 and create the post. Throws `PublishError` for every
  * failure, including an invalid response after one post-parse retry.
@@ -210,29 +230,45 @@ export async function publishVideoDraft(
 
   let coverMediaId: string;
   try {
-    const cover = await uploadMedia(publishCoverAsset(coverPath), {
+    const presign = await presignImage(
+      {
+        mimeType: "image/jpeg",
+        ownerType: "USER",
+        ownerId: draft.userId,
+      },
+      { ...request, timeoutMs: 60_000 },
+    );
+    await putImage({
+      fileUri: coverPath,
+      uploadUrl: presign.uploadUrl,
+      headers: presign.headers,
+      expiresAt: presign.expiresAt,
+      signal,
+    });
+    const confirmed = await confirmImage(presign.mediaId, {
       ...request,
       timeoutMs: 60_000,
     });
-    coverMediaId = cover.mediaId;
+    coverMediaId = confirmed.mediaId;
   } catch (error) {
     throw mapPublishError(error, "cover");
   }
 
   let videoMediaId: string;
   try {
-    const video = await uploadVideoMedia(
-      publishVideoAsset(draft, exportPath),
-      {
-        durationMs,
-        width: EXPORT_WIDTH,
-        height: EXPORT_HEIGHT,
-        mimeType: "video/mp4",
-        hasAudio,
-      },
-      { ...request, timeoutMs: 600_000 },
-    );
-    videoMediaId = video.mediaId;
+    const init = await initVideo({ mimeType: "video/mp4" }, request);
+    await putToUploadUrl({
+      fileUri: exportPath,
+      uploadUrl: init.uploadUrl,
+      expiresAt: init.expiresAt,
+      signal,
+    });
+    await notifyUploaded(init.mediaId, request);
+    const ready = await pollUntilReady(init.mediaId, {
+      ...request,
+      timeoutMs: 5 * 60_000,
+    });
+    videoMediaId = ready.mediaId;
   } catch (error) {
     throw mapPublishError(error, "video");
   }
