@@ -818,10 +818,10 @@ function findMockUser(id: string): FeedMockAuthor | undefined {
   return allMockUsers().find((candidate) => candidate.id === id);
 }
 
-function apiEnvelope<T>(path: string, data: T) {
+function apiEnvelope<T>(path: string, data: T, statusCode = 200) {
   return {
     success: true,
-    statusCode: 200,
+    statusCode,
     path,
     timestamp: new Date().toISOString(),
     data,
@@ -1567,11 +1567,12 @@ function buildFeedPosts(): FeedMockPost[] {
   for (let i = 1; i <= 39; i++) {
     const author = feedAuthors[i % feedAuthors.length] ?? feedAuthors[0];
     const hasMedia = i % 3 !== 0;
-    // F7a demo: 3 public mp4 spread across pages so only one is visible at a time.
+    // Backend display states: PUBLIC READY, RESTRICTED READY, PROCESSING, FAILED.
     const videoUrlByIndex: Record<number, string> = {
       5: "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4",
       14: "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4",
       27: "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerEscapes.mp4",
+      31: "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerFun.mp4",
     };
     const videoUrl = videoUrlByIndex[i];
     // VC1.7: the same three test mp4s also carry 9:16 metadata + poster.
@@ -1642,6 +1643,144 @@ function buildFeedPosts(): FeedMockPost[] {
 /** 40 posts; `cursor` is an offset (`"0"`, `"10"`, ...). */
 const feedPosts: FeedMockPost[] = buildFeedPosts();
 
+const MOCK_HLS_PUBLIC = "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8";
+const MOCK_HLS_RESTRICTED =
+  "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8?token=mock-restricted";
+
+type MockWireMedia = {
+  mediaId: string;
+  displayOrder: number;
+  status: string | null;
+  visibility: "PUBLIC" | "RESTRICTED" | null;
+  displayUrl: Record<string, unknown> | null;
+};
+
+type MockWirePost = {
+  id: string;
+  actorId: string;
+  ownerType: "USER";
+  ownerId: string;
+  schoolId: string;
+  content: string | null;
+  media: MockWireMedia[];
+  visibilityScope: "PUBLIC";
+  visibilityRefId: null;
+  status: "PUBLISHED";
+  poll: null;
+  pinnedAt: null;
+  commentCount: number;
+  reactionCount: number;
+  hiddenReason: null;
+  hiddenAt: null;
+  publishedAt: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+type MockPostLike = {
+  id: string;
+  authorId: string;
+  body: string;
+  media: { kind: string; url: string }[];
+  video?: MockPostVideo | null;
+  likeCount: number;
+  likedByMe: boolean;
+  createdAt: string;
+};
+
+/** Video states used by the deterministic feed fixtures (matches the plan). */
+function mockVideoDisplay(
+  postId: string,
+  fallbackThumbnail: string | null,
+): Pick<MockWireMedia, "status" | "visibility" | "displayUrl"> {
+  const thumbnailUrl =
+    fallbackThumbnail ?? `https://picsum.photos/seed/${postId}-poster/540/960`;
+  if (postId === "feed-p-14") {
+    const expiresAt = new Date(Date.now() + 6 * 3_600_000).toISOString();
+    return {
+      status: "READY",
+      visibility: "RESTRICTED",
+      displayUrl: {
+        kind: "video-restricted",
+        mediaId: `m-${postId}`,
+        visibility: "RESTRICTED",
+        playbackUrl: MOCK_HLS_RESTRICTED,
+        thumbnailUrl,
+        expiresAt,
+      },
+    };
+  }
+  if (postId === "feed-p-27") {
+    return { status: "PROCESSING", visibility: null, displayUrl: null };
+  }
+  if (postId === "feed-p-31") {
+    return { status: "FAILED", visibility: null, displayUrl: null };
+  }
+  return {
+    status: "READY",
+    visibility: "PUBLIC",
+    displayUrl: {
+      kind: "video-public",
+      mediaId: `m-${postId}`,
+      visibility: "PUBLIC",
+      playbackUrl: MOCK_HLS_PUBLIC,
+      thumbnailUrl,
+    },
+  };
+}
+
+/** Convert the internal mock fixture into a backend `PostResponseDto`. */
+function toPostWire(post: MockPostLike): MockWirePost {
+  const media: MockWireMedia[] = post.media.map((item, index) => {
+    if (item.kind === "video") {
+      const state = mockVideoDisplay(post.id, post.video?.thumbnailUrl ?? null);
+      return {
+        mediaId: `m-${post.id}-${index}`,
+        displayOrder: index,
+        ...state,
+      };
+    }
+    return {
+      mediaId: `m-${post.id}-${index}`,
+      displayOrder: index,
+      status: "READY",
+      visibility: "PUBLIC",
+      displayUrl: {
+        kind: "image-public",
+        mediaId: `m-${post.id}-${index}`,
+        visibility: "PUBLIC",
+        basePath: item.url,
+        thumbnail: item.url,
+        original: item.url,
+      },
+    };
+  });
+  return {
+    id: post.id,
+    actorId: post.authorId,
+    ownerType: "USER",
+    ownerId: post.authorId,
+    schoolId: "00000000-0000-4000-8000-000000000001",
+    content: post.body.length > 0 ? post.body : null,
+    media,
+    visibilityScope: "PUBLIC",
+    visibilityRefId: null,
+    status: "PUBLISHED",
+    poll: null,
+    pinnedAt: null,
+    commentCount: 0,
+    reactionCount: post.likeCount,
+    hiddenReason: null,
+    hiddenAt: null,
+    publishedAt: post.createdAt,
+    createdAt: post.createdAt,
+    updatedAt: post.createdAt,
+  };
+}
+
+/** Posts created through `POST /api/content/posts` (wire shape). */
+const mockCreatedPosts = new Map<string, MockWirePost>();
+
 /** 25 notifications + 1 forced-failure item; built after feed fixtures. */
 const notificationsFixtures: NotificationMockItem[] = [
   ...buildNotifications(),
@@ -1658,13 +1797,13 @@ function feedPageResponse(cursor: string | null): Response {
   const live = feedPosts.filter(
     (post) => !isPostGone(post.id) && !isPostHiddenFromViewerMock(post.authorId),
   );
-  const items = live.slice(offset, offset + FEED_PAGE_SIZE).map((post) => ({
-    post,
-    author: feedAuthors.find((author) => author.id === post.authorId) ?? feedAuthors[0],
-  }));
+  const items = live.slice(offset, offset + FEED_PAGE_SIZE).map(toPostWire);
   const next = offset + FEED_PAGE_SIZE;
   return jsonResponse(
-    { items, nextCursor: next < live.length ? String(next) : null },
+    apiEnvelope("/api/feed/home-main", {
+      items,
+      nextCursor: next < live.length ? String(next) : null,
+    }),
     200,
   );
 }
@@ -1680,10 +1819,7 @@ function userPostsPageResponse(userId: string, cursor: string | null): Response 
     const parsed = Number.parseInt(cursor, 10);
     if (Number.isInteger(parsed) && parsed >= 0) offset = parsed;
   }
-  const items = mine.slice(offset, offset + FEED_PAGE_SIZE).map((post) => ({
-    post,
-    author: feedAuthors.find((author) => author.id === post.authorId) ?? feedAuthors[0],
-  }));
+  const items = mine.slice(offset, offset + FEED_PAGE_SIZE).map(toPostWire);
   const next = offset + FEED_PAGE_SIZE;
   return jsonResponse(
     { items, nextCursor: next < mine.length ? String(next) : null },
@@ -1830,39 +1966,230 @@ function mockUploadResponse(kind: "image" | "video"): Response {
   return jsonResponse({ mediaId, url, kind }, 200);
 }
 
-/** Idempotency-Key → stored post payload (server keeps it ≥ 24h in prod). */
-const mockIdempotentPosts = new Map<string, unknown>();
+type MockMediaAsset = {
+  type: "VIDEO" | "IMAGE";
+  status: "PENDING" | "PROCESSING" | "READY" | "FAILED";
+  visibility: "PUBLIC";
+  ownerId: string;
+  uploadUrl: string;
+  expiresAt: string;
+  thumbnailUrl: string;
+  polls: number;
+};
+
+let mockMediaSeq = 0;
+const mockMediaStore = new Map<string, MockMediaAsset>();
+
+function newMockMediaId(prefix: string): string {
+  return `${prefix}-${Date.now().toString(36)}-${mockMediaSeq++}`;
+}
+
+function mockVideoInitResponse(bodyText: string | null): Response {
+  let mimeType = "video/mp4";
+  try {
+    const parsed: unknown = bodyText ? (JSON.parse(bodyText) as unknown) : null;
+    if (parsed !== null && typeof parsed === "object") {
+      const candidate = (parsed as { mimeType?: unknown }).mimeType;
+      if (typeof candidate === "string" && candidate.length > 0) mimeType = candidate;
+    }
+  } catch {
+    return jsonResponse({ message: "[mock] Invalid JSON" }, 400);
+  }
+  const mediaId = newMockMediaId("media-video");
+  const uploadUrl = `https://upload.mock/upload/${mediaId}`;
+  const expiresAt = new Date(Date.now() + 30 * 60_000).toISOString();
+  mockMediaStore.set(mediaId, {
+    type: "VIDEO",
+    status: "PENDING",
+    visibility: "PUBLIC",
+    ownerId: ME_ID,
+    uploadUrl,
+    expiresAt,
+    thumbnailUrl: `https://picsum.photos/seed/${mediaId}/540/960`,
+    polls: 0,
+  });
+  return jsonResponse(
+    apiEnvelope(
+      "/api/media/videos/init",
+      {
+        mediaId,
+        status: "PENDING",
+        streamUid: `stream-${mediaId}`,
+        uploadUrl,
+        expiresAt,
+        mimeType,
+      },
+      201,
+    ),
+    201,
+  );
+}
+
+function mockImagePresignResponse(bodyText: string | null): Response {
+  let mimeType = "image/jpeg";
+  try {
+    const parsed: unknown = bodyText ? (JSON.parse(bodyText) as unknown) : null;
+    if (parsed !== null && typeof parsed === "object") {
+      const candidate = (parsed as { mimeType?: unknown }).mimeType;
+      if (typeof candidate === "string" && candidate.length > 0) mimeType = candidate;
+    }
+  } catch {
+    return jsonResponse({ message: "[mock] Invalid JSON" }, 400);
+  }
+  const mediaId = newMockMediaId("media-image");
+  const uploadUrl = `https://upload.mock/upload/${mediaId}`;
+  const expiresAt = new Date(Date.now() + 10 * 60_000).toISOString();
+  mockMediaStore.set(mediaId, {
+    type: "IMAGE",
+    status: "PENDING",
+    visibility: "PUBLIC",
+    ownerId: ME_ID,
+    uploadUrl,
+    expiresAt,
+    thumbnailUrl: `https://picsum.photos/seed/${mediaId}/800/600`,
+    polls: 0,
+  });
+  return jsonResponse(
+    apiEnvelope(
+      "/api/media/images/presign",
+      {
+        mediaId,
+        status: "PENDING",
+        uploadUrl,
+        headers: { "Content-Type": mimeType },
+        expiresAt,
+      },
+      201,
+    ),
+    201,
+  );
+}
+
+function mockMediaDisplayUrl(asset: MockMediaAsset, id: string) {
+  if (asset.status !== "READY") return null;
+  if (asset.type === "VIDEO") {
+    return {
+      kind: "video-public",
+      mediaId: id,
+      visibility: "PUBLIC",
+      playbackUrl: MOCK_HLS_PUBLIC,
+      thumbnailUrl: asset.thumbnailUrl,
+    };
+  }
+  return {
+    kind: "image-public",
+    mediaId: id,
+    visibility: "PUBLIC",
+    basePath: asset.thumbnailUrl,
+    thumbnail: asset.thumbnailUrl,
+    original: asset.thumbnailUrl,
+  };
+}
+
+function mockMediaGetResponse(id: string): Response {
+  const asset = mockMediaStore.get(id);
+  if (!asset) return notFound("GET", `/api/media/${id}`);
+  if (asset.status === "PROCESSING") {
+    asset.polls += 1;
+    if (asset.polls >= 2) asset.status = "READY";
+  }
+  return jsonResponse(
+    apiEnvelope(`/api/media/${id}`, {
+      mediaId: id,
+      type: asset.type,
+      status: asset.status,
+      visibility: asset.visibility,
+      ownerId: asset.ownerId,
+      displayUrl: mockMediaDisplayUrl(asset, id),
+    }),
+    200,
+  );
+}
+
+function mockNotifyUploadedResponse(id: string): Response {
+  const asset = mockMediaStore.get(id);
+  if (!asset || asset.type !== "VIDEO") {
+    return notFound("POST", `/api/media/videos/${id}/notify-uploaded`);
+  }
+  asset.status = "PROCESSING";
+  asset.polls = 0;
+  return jsonResponse(
+    apiEnvelope(`/api/media/videos/${id}/notify-uploaded`, {
+      mediaId: id,
+      status: "PROCESSING",
+      changed: true,
+    }),
+    200,
+  );
+}
+
+function mockMediaConfirmResponse(id: string): Response {
+  const asset = mockMediaStore.get(id);
+  if (!asset || asset.type !== "IMAGE") {
+    return notFound("POST", `/api/media/${id}/confirm`);
+  }
+  asset.status = "READY";
+  return jsonResponse(
+    apiEnvelope(`/api/media/${id}/confirm`, {
+      mediaId: id,
+      status: "READY",
+      sizeBytes: 420_000,
+      changed: true,
+    }),
+    200,
+  );
+}
+
+/** Idempotency key / clientRequestId → created post id (server keeps it). */
+const mockIdempotentPosts = new Map<string, string>();
 
 function mockCreatePostResponse(
   bodyText: string | null,
   headers: Record<string, string>,
 ): Response {
-  const idempotencyKey = headers["idempotency-key"];
-  if (idempotencyKey) {
-    const stored = mockIdempotentPosts.get(idempotencyKey);
-    if (stored !== undefined) return jsonResponse(stored, 201);
-  }
-
   let body = "";
   let mediaIds: unknown = [];
-  let videoInput: Record<string, unknown> | null = null;
+  let coverId: string | null = null;
+  let clientRequestId: string | null = null;
   try {
     const parsed: unknown = bodyText ? (JSON.parse(bodyText) as unknown) : null;
     if (parsed !== null && typeof parsed === "object") {
       const candidate = parsed as {
         body?: unknown;
+        content?: unknown;
         mediaIds?: unknown;
         video?: unknown;
+        coverMediaId?: unknown;
+        clientRequestId?: unknown;
       };
-      if (typeof candidate.body === "string") body = candidate.body.trim();
+      if (typeof candidate.content === "string") body = candidate.content.trim();
+      else if (typeof candidate.body === "string") body = candidate.body.trim();
       mediaIds = candidate.mediaIds;
-      if (candidate.video !== null && typeof candidate.video === "object") {
-        videoInput = candidate.video as Record<string, unknown>;
+      if (typeof candidate.coverMediaId === "string") {
+        coverId = candidate.coverMediaId;
+      } else if (candidate.video !== null && typeof candidate.video === "object") {
+        const videoCover = (candidate.video as { coverMediaId?: unknown }).coverMediaId;
+        if (typeof videoCover === "string") coverId = videoCover;
+      }
+      if (typeof candidate.clientRequestId === "string") {
+        clientRequestId = candidate.clientRequestId;
       }
     }
   } catch {
     return jsonResponse({ message: "[mock] Invalid JSON" }, 400);
   }
+
+  const idempotencyKey = clientRequestId ?? headers["idempotency-key"] ?? null;
+  if (idempotencyKey) {
+    const existing = mockIdempotentPosts.get(idempotencyKey);
+    if (existing) {
+      return jsonResponse(
+        apiEnvelope("/api/content/posts", { postId: existing }, 201),
+        201,
+      );
+    }
+  }
+
   if (
     body.length > 280 ||
     !Array.isArray(mediaIds) ||
@@ -1871,56 +2198,104 @@ function mockCreatePostResponse(
   ) {
     return jsonResponse({ message: "[mock] Invalid create-post input" }, 400);
   }
-  const media = (mediaIds as unknown[]).slice(0, 4).map((id, index) => {
-    const uploaded = typeof id === "string" ? mockUploads.get(id) : undefined;
-    return (
-      uploaded ?? {
-        kind: "image" as const,
-        url: `https://picsum.photos/seed/new-${Date.now()}-${index}/800/600`,
-      }
-    );
-  });
-  const coverId =
-    videoInput && typeof videoInput["coverMediaId"] === "string"
-      ? videoInput["coverMediaId"]
-      : null;
+
+  const coverAsset = coverId ? mockMediaStore.get(coverId) : undefined;
   const coverUpload = coverId ? mockUploads.get(coverId) : undefined;
-  const firstVideo = media.find((item) => item.kind === "video");
-  const video: MockPostVideo | null = firstVideo
-    ? {
-        durationMs:
-          typeof videoInput?.["durationMs"] === "number"
-            ? (videoInput["durationMs"] as number)
-            : 15_000,
-        width:
-          typeof videoInput?.["width"] === "number"
-            ? (videoInput["width"] as number)
-            : 1080,
-        height:
-          typeof videoInput?.["height"] === "number"
-            ? (videoInput["height"] as number)
-            : 1920,
-        thumbnailUrl:
-          coverUpload?.url ??
-          `https://picsum.photos/seed/new-video-${Date.now()}/540/960`,
-        hasAudio:
-          typeof videoInput?.["hasAudio"] === "boolean"
-            ? (videoInput["hasAudio"] as boolean)
-            : true,
+  const coverUrl = coverAsset?.thumbnailUrl ?? coverUpload?.url ?? null;
+  const media: MockWireMedia[] = (mediaIds as unknown[])
+    .slice(0, 4)
+    .map((rawId, index) => {
+      const id =
+        typeof rawId === "string" && rawId.length > 0
+          ? rawId
+          : `m-new-${Date.now()}-${index}`;
+      const asset = mockMediaStore.get(id);
+      const uploaded = mockUploads.get(id);
+      const isVideo = asset?.type === "VIDEO" || uploaded?.kind === "video";
+      if (isVideo) {
+        const thumbnailUrl =
+          coverUrl ??
+          asset?.thumbnailUrl ??
+          `https://picsum.photos/seed/${id}/540/960`;
+        return {
+          mediaId: id,
+          displayOrder: index,
+          status: "READY",
+          visibility: "PUBLIC",
+          displayUrl: {
+            kind: "video-public",
+            mediaId: id,
+            visibility: "PUBLIC",
+            playbackUrl: MOCK_HLS_PUBLIC,
+            thumbnailUrl,
+          },
+        };
       }
-    : null;
-  const created = {
-    id: `feed-p-new-${Date.now().toString(36)}`,
-    authorId: mockUsers[0]?.id ?? "u-1",
-    body,
+      const url =
+        asset?.thumbnailUrl ??
+        uploaded?.url ??
+        `https://picsum.photos/seed/${id}/800/600`;
+      return {
+        mediaId: id,
+        displayOrder: index,
+        status: "READY",
+        visibility: "PUBLIC",
+        displayUrl: {
+          kind: "image-public",
+          mediaId: id,
+          visibility: "PUBLIC",
+          basePath: url,
+          thumbnail: url,
+          original: url,
+        },
+      };
+    });
+
+  const postId = `feed-p-new-${Date.now().toString(36)}`;
+  const now = new Date().toISOString();
+  const created: MockWirePost = {
+    id: postId,
+    actorId: mockUsers[0]?.id ?? ME_ID,
+    ownerType: "USER",
+    ownerId: mockUsers[0]?.id ?? ME_ID,
+    schoolId: "00000000-0000-4000-8000-000000000001",
+    content: body.length > 0 ? body : null,
     media,
-    video,
-    likeCount: 0,
-    likedByMe: false,
-    createdAt: new Date().toISOString(),
+    visibilityScope: "PUBLIC",
+    visibilityRefId: null,
+    status: "PUBLISHED",
+    poll: null,
+    pinnedAt: null,
+    commentCount: 0,
+    reactionCount: 0,
+    hiddenReason: null,
+    hiddenAt: null,
+    publishedAt: now,
+    createdAt: now,
+    updatedAt: now,
   };
-  if (idempotencyKey) mockIdempotentPosts.set(idempotencyKey, created);
-  return jsonResponse(created, 201);
+  mockCreatedPosts.set(postId, created);
+  if (idempotencyKey) mockIdempotentPosts.set(idempotencyKey, postId);
+  return jsonResponse(
+    apiEnvelope("/api/content/posts", { postId }, 201),
+    201,
+  );
+}
+
+function mockContentPostResponse(id: string): Response {
+  const created = mockCreatedPosts.get(id);
+  if (created) {
+    return jsonResponse(apiEnvelope(`/api/content/posts/${id}`, created), 200);
+  }
+  if (isPostGone(id)) return notFound("GET", `/api/content/posts/${id}`);
+  const base =
+    mockPosts.find((post) => post.id === id) ??
+    feedPosts.find((post) => post.id === id);
+  if (!base) return notFound("GET", `/api/content/posts/${id}`);
+  return jsonResponse(
+    apiEnvelope(`/api/content/posts/${id}`, toPostWire(base)),
+    200,
+  );
 }
 
 function mockLikeResponse(id: string, bodyText: string | null): Response {
@@ -1955,8 +2330,23 @@ function defaultEntityResponse(
   bodyText: string | null,
   requestHeaders: Record<string, string>,
 ): Response | null {
-  if (method === "GET" && path === "/feed/home") {
+  if (method === "GET" && path === "/api/feed/home-main") {
     return feedPageResponse(query["cursor"] ?? null);
+  }
+  if (method === "GET") {
+    const contentPostMatch = /^\/api\/content\/posts\/([^/]+)$/.exec(path);
+    if (contentPostMatch?.[1]) {
+      return mockContentPostResponse(decodeURIComponent(contentPostMatch[1]));
+    }
+    const mediaMatch = /^\/api\/media\/([^/]+)$/.exec(path);
+    if (mediaMatch?.[1]) {
+      return mockMediaGetResponse(decodeURIComponent(mediaMatch[1]));
+    }
+    const postAuthorMatch = /^\/api\/users\/([^/]+)$/.exec(path);
+    if (postAuthorMatch?.[1]) {
+      const user = findMockUser(decodeURIComponent(postAuthorMatch[1]));
+      return user ? jsonResponse(user, 200) : notFound(method, path);
+    }
   }
   if (method === "GET" && (path === "/me" || path === "/users/me")) {
     return jsonResponse(mockUsers[0], 200);
@@ -2087,10 +2477,24 @@ function defaultEntityResponse(
     if (path === "/users/me/deactivate") {
       return jsonResponse({ ok: true, deactivatedAt: new Date().toISOString() }, 200);
     }
-    if (path === "/posts") {
+    if (path === "/posts" || path === "/api/content/posts") {
       // Headers are needed for Idempotency-Key replay.
       const headers = requestHeaders;
       return mockCreatePostResponse(bodyText, headers);
+    }
+    if (path === "/api/media/videos/init") {
+      return mockVideoInitResponse(bodyText);
+    }
+    if (path === "/api/media/images/presign") {
+      return mockImagePresignResponse(bodyText);
+    }
+    const notifyMatch = /^\/api\/media\/videos\/([^/]+)\/notify-uploaded$/.exec(path);
+    if (notifyMatch?.[1]) {
+      return mockNotifyUploadedResponse(decodeURIComponent(notifyMatch[1]));
+    }
+    const confirmMatch = /^\/api\/media\/([^/]+)\/confirm$/.exec(path);
+    if (confirmMatch?.[1]) {
+      return mockMediaConfirmResponse(decodeURIComponent(confirmMatch[1]));
     }
     // Multipart upload target (F1.2 composer media). The client sends
     // `FormData`, so there is no JSON body to validate — always succeed.
@@ -2156,6 +2560,9 @@ function defaultEntityResponse(
   if (method === "PUT") {
     if (path === "/api/me/profile/social-links") {
       return mockReplaceSocialLinksResponse(bodyText);
+    }
+    if (/^\/upload\/[^/]+$/.test(path)) {
+      return jsonResponse({ ok: true }, 200);
     }
     return null;
   }

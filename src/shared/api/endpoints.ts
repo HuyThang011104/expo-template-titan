@@ -24,6 +24,8 @@ export const endpoints = {
   replaceSocialLinks: () => "/api/me/profile/social-links",
   updatePrivacy: () => "/users/me/privacy",
   user: (id: string) => `/users/${encode(id)}`,
+  /** Structural author resolve for backend feed items (`actorId`). */
+  postAuthor: (id: string) => `/api/users/${encode(id)}`,
   userByHandle: (handle: string) => `/users/handle/${encode(handle)}`,
   userPosts: (id: string, cursor?: string | null) =>
     cursor ? `/users/${encode(id)}/posts?cursor=${encode(cursor)}` : `/users/${encode(id)}/posts`,
@@ -51,9 +53,16 @@ export const endpoints = {
   unmuteUser: (id: string) => `/users/${encode(id)}/unmute`,
   reports: () => "/reports",
   post: (id: string) => `/posts/${encode(id)}`,
-  createPost: () => "/posts",
+  contentPost: (id: string) => `/api/content/posts/${encode(id)}`,
+  createContentPost: () => "/api/content/posts",
   homeFeed: (cursor?: string | null) =>
-    cursor ? `/feed/home?cursor=${encode(cursor)}` : "/feed/home",
+    cursor ? `/api/feed/home-main?cursor=${encode(cursor)}` : "/api/feed/home-main",
+  mediaVideoInit: () => "/api/media/videos/init",
+  mediaVideoNotifyUploaded: (id: string) =>
+    `/api/media/videos/${encode(id)}/notify-uploaded`,
+  mediaImagePresign: () => "/api/media/images/presign",
+  media: (id: string) => `/api/media/${encode(id)}`,
+  mediaConfirm: (id: string) => `/api/media/${encode(id)}/confirm`,
   search: (q: string, cursor?: string | null) => {
     const base = `/search?q=${encode(q.trim())}`;
     return cursor ? `${base}&cursor=${encode(cursor)}` : base;

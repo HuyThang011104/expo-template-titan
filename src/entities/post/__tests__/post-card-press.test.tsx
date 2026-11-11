@@ -14,7 +14,7 @@ import { createQueryClient } from "../../../shared/query/query-client";
 import { queryKeys } from "../../../shared/query/query-keys";
 import { ThemeProvider } from "../../../shared/ui/theme/theme-provider";
 import { mockPost1, mockPost2 } from "../__fixtures__";
-import { hydrateFeedItem } from "../cache";
+import { hydratePost } from "../cache";
 import { PostCard } from "../ui/post-card";
 
 jest.mock("../../../shared/storage/secure", () => ({
@@ -43,6 +43,8 @@ const authorU2 = {
 };
 
 function makeWrapper(qc: QueryClient) {
+  qc.setQueryData(queryKeys.user("u-1"), authorU1);
+  qc.setQueryData(queryKeys.user("u-2"), authorU2);
   return function Wrapper({ children }: { children: ReactNode }) {
     return (
       <ThemeProvider initialName="light">
@@ -64,7 +66,7 @@ function seedViewer(qc: QueryClient, id: string): void {
 describe("PostCard press", () => {
   it("calls the feature-owned onPress callback", async () => {
     const qc = createQueryClient();
-    hydrateFeedItem(qc, { post: mockPost1, author: authorU1 });
+    hydratePost(qc, mockPost1);
     const onPress = jest.fn();
 
     await render(<PostCard postId="p-1" testID="post-card-p-1" onPress={onPress} />, {
@@ -78,7 +80,7 @@ describe("PostCard press", () => {
   it("owner long-press opens the owner sheet", async () => {
     const qc = createQueryClient();
     seedViewer(qc, "u-1");
-    hydrateFeedItem(qc, { post: mockPost1, author: authorU1 });
+    hydratePost(qc, mockPost1);
 
     await render(
       <PostCard
@@ -98,7 +100,7 @@ describe("PostCard press", () => {
 
   it("forwards media taps with the pressed index", async () => {
     const qc = createQueryClient();
-    hydrateFeedItem(qc, { post: mockPost1, author: authorU1 });
+    hydratePost(qc, mockPost1);
     const onMediaPress = jest.fn();
 
     await render(<PostCard postId="p-1" onMediaPress={onMediaPress} />, {
@@ -112,7 +114,7 @@ describe("PostCard press", () => {
   it("non-owner long-press opens the options sheet", async () => {
     const qc = createQueryClient();
     seedViewer(qc, "u-1");
-    hydrateFeedItem(qc, { post: mockPost2, author: authorU2 });
+    hydratePost(qc, mockPost2);
 
     await render(
       <PostCard

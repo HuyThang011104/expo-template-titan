@@ -152,9 +152,10 @@ export function PostCard({
 
   const isOwner = !!viewerId && viewerId === post.authorId;
   const [firstMedia] = post.media;
-  const singleVideo = post.media.length === 1 && firstMedia?.kind === "video";
-  const videoAspectRatio = postVideoAspectRatio(post.video);
-  const videoPosterUrl = postVideoPosterUrl(post.video);
+  const singleVideo =
+    post.media.length === 1 && firstMedia?.kind === "video" ? firstMedia : null;
+  const videoAspectRatio = postVideoAspectRatio(singleVideo);
+  const videoPosterUrl = postVideoPosterUrl(singleVideo);
   const isFlat = surface === "flat";
   const sectionStyle = isFlat ? styles.sectionInset : undefined;
 
@@ -198,11 +199,11 @@ export function PostCard({
           />
         </View>
       ) : null}
-      {singleVideo && firstMedia ? (
+      {singleVideo ? (
         <View style={isFlat ? styles.mediaBleed : undefined}>
           <PostVideo
             postId={postId}
-            mediaUrl={firstMedia.url}
+            mediaUrl={singleVideo.playbackUrl ?? ""}
             isActive={isVideoActive ?? true}
             rounded={!isFlat}
             aspectRatio={videoAspectRatio}

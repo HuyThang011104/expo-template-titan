@@ -1,45 +1,68 @@
 /**
  * Post model — plain types.
  *
- * Entity imports shared only, so `authorId` stays a plain
- * string and the wire `author` duplicates the User shape.
+ * Mirrors `PostResponseDto` after parsing: `content → body`,
+ * `actorId → authorId`, `reactionCount → likeCount`, and `media[]` keeps the
+ * nullable backend display URL plus status/visibility.
  */
 
-import type { PostVideo } from "./video";
+import type {
+  ImageDisplayUrl,
+  MediaStatus,
+  MediaVisibility,
+  VideoDisplayUrl,
+} from "./video";
 
 export type PostId = string;
 
 export type PostMediaKind = "image" | "video";
 
-export type PostMedia = {
-  kind: PostMediaKind;
-  url: string;
-};
+export type PostVisibilityScope =
+  | "PUBLIC"
+  | "SCHOOL"
+  | "FACULTY"
+  | "MAJOR"
+  | "COHORT"
+  | "CLASS";
+
+export type PostMedia =
+  | {
+      kind: "image";
+      mediaId: string;
+      displayUrl: ImageDisplayUrl | null;
+      status: MediaStatus | null;
+      visibility: MediaVisibility | null;
+      /** Derived from `displayUrl` so existing image UI keeps rendering. */
+      url: string | null;
+    }
+  | {
+      kind: "video";
+      mediaId: string;
+      displayUrl: VideoDisplayUrl | null;
+      status: MediaStatus | null;
+      visibility: MediaVisibility | null;
+      playbackUrl: string | null;
+      thumbnailUrl: string | null;
+      expiresAt: string | null;
+    };
 
 export type Post = {
   id: PostId;
-  /** UserId (string) — kept local to respect the boundary. */
+  /** = `PostResponseDto.actorId` (kept local to respect the boundary). */
   authorId: string;
   body: string;
   media: PostMedia[];
-  /** Optional metadata for single-video posts; old posts omit it. */
-  video?: PostVideo | null;
   likeCount: number;
   likedByMe: boolean;
+  visibilityScope: PostVisibilityScope;
   /** ISO datetime string. */
   createdAt: string;
 };
 
-/**
- * Feed item on the wire: `{ post, author }`.
- * `author` duplicates the User shape on purpose (entity-to-entity imports are banned).
- */
-export type FeedWireItem = {
-  post: Post;
-  author: {
-    id: string;
-    handle: string;
-    displayName: string;
-    avatarUrl: string | null;
-  };
+/** Structural author snapshot; the post entity never imports `entities/user`. */
+export type PostAuthor = {
+  id: string;
+  handle: string;
+  displayName: string;
+  avatarUrl: string | null;
 };

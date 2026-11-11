@@ -2,15 +2,14 @@
  * Tests for `entities/post/cache` — canonical entries plus optimistic like.
  *
  * - One clean `QueryClient` per test with an injected `likeRemote`.
- * - Author assertions use the shared `queryKeys.user`.
+ * - Feed hydration writes the post only; authors resolve separately.
  */
 
 import { createQueryClient } from "../../../shared/query/query-client";
-import { queryKeys } from "../../../shared/query/query-keys";
 import { mockFailPost, mockPost1, mockPost2 } from "../__fixtures__";
 import {
   getPostData,
-  hydrateFeedItem,
+  hydratePost,
   likePost,
   patchPost,
   setPost,
@@ -38,56 +37,23 @@ const throwRemote: LikeRemoteFn = async () => {
 
 const nullRemote: LikeRemoteFn = async () => null;
 
-describe("hydrateFeedItem", () => {
-  it("writes post + author canonical (G2.1/G2.3: minimal snapshot gains nulls + default privacy)", () => {
+describe("hydratePost", () => {
+  it("writes the canonical post only", () => {
     const qc = createQueryClient();
-    const author = {
-      id: "u-1",
-      handle: "ava",
-      displayName: "Ava Stone",
-      avatarUrl: "https://picsum.photos/seed/u1/200",
-    };
 
-    const result = hydrateFeedItem(qc, { post: mockPost1, author });
+    const result = hydratePost(qc, mockPost1);
 
     expect(result).toEqual({ postId: "p-1" });
     expect(getPostData(qc, "p-1")).toEqual(mockPost1);
-    expect(qc.getQueryData(queryKeys.user("u-1"))).toEqual({
-      ...author,
-      bio: null,
-      coverUrl: null,
-      link: null,
-      privacySettings: {
-        messageAudience: "everyone",
-        postVisibility: "public",
-        tagAudience: "everyone",
-      },
-    });
   });
 
-  it("preserves bio/cover/link when the canonical user is already full (G2.1)", () => {
+  it("overwrites a stale canonical entry with the backend payload", () => {
     const qc = createQueryClient();
-    const full = {
-      id: "u-1",
-      handle: "ava",
-      displayName: "Ava Stone",
-      avatarUrl: "https://picsum.photos/seed/u1/200",
-      bio: "Coffee + trail runs.",
-      coverUrl: "https://picsum.photos/seed/u1cover/800/300",
-      link: "https://titan.example/ava",
-    };
-    qc.setQueryData(queryKeys.user("u-1"), full);
-    const minimal = {
-      id: "u-1",
-      handle: "ava",
-      displayName: "Ava Stone Updated",
-      avatarUrl: "https://picsum.photos/seed/u1/200",
-    };
-    hydrateFeedItem(qc, { post: mockPost1, author: minimal });
-    expect(qc.getQueryData(queryKeys.user("u-1"))).toEqual({
-      ...full,
-      displayName: "Ava Stone Updated",
-    });
+    setPost(qc, mockPost1);
+
+    hydratePost(qc, { ...mockPost1, body: "backend wins" });
+
+    expect(getPostData(qc, "p-1")?.body).toBe("backend wins");
   });
 });
 

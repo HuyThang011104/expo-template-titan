@@ -9,6 +9,7 @@
 
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
+import { client, endpoints, isApiEnvelope } from "@/shared/api";
 import { logger } from "@/shared/observability/logger";
 import { queryKeys } from "@/shared/query";
 
@@ -23,12 +24,12 @@ import {
 import {
   addCreatedPost,
   deletePost,
-  hydrateFeedItem,
+  hydratePost,
   likePost,
   updatePost,
 } from "./cache";
-import type { CreatePostInput } from "./schema";
-import type { FeedWireItem } from "./model";
+import type { PostAuthor } from "./model";
+import { parsePostAuthor, type CreatePostInput } from "./schema";
 
 export type QueryFetchOptions = {
   fetchImpl?: typeof fetch;
@@ -142,8 +143,8 @@ export function useUserPosts(userId: string, opts: QueryFetchOptions = {}) {
         throw new Error(`[post] Invalid user-posts page for ${userId}`);
       }
       const postIds: string[] = [];
-      for (const item of page.items) {
-        postIds.push(hydrateFeedItem(qc, item).postId);
+      for (const post of page.items) {
+        postIds.push(hydratePost(qc, post).postId);
       }
       return { postIds, nextCursor: page.nextCursor };
     },
@@ -170,20 +171,43 @@ export function useUserPosts(userId: string, opts: QueryFetchOptions = {}) {
   return { ...infinite, postIds, prefetchPost };
 }
 
-export type PostAuthor = FeedWireItem["author"];
+export type { PostAuthor };
+
+function pickAuthor(value: unknown): PostAuthor | null {
+  if (value === null || typeof value !== "object") return null;
+  const candidate = value as Record<string, unknown>;
+  const { id, handle, displayName, avatarUrl } = candidate;
+  if (
+    typeof id !== "string" ||
+    typeof handle !== "string" ||
+    typeof displayName !== "string" ||
+    !(typeof avatarUrl === "string" || avatarUrl === null)
+  ) {
+    return null;
+  }
+  return { id, handle, displayName, avatarUrl };
+}
 
 /**
- * Read the author from the canonical cache seeded by `hydrateFeedItem`.
- * Uses the shared canonical key; a missing entry is an `error` fallback.
+ * Resolve a feed item's `actorId` through `GET /api/users/{actorId}`.
+ * Cache-first: a warmed canonical user renders instantly, otherwise one
+ * structural fetch fills `queryKeys.user`. No batch endpoint in v1.
  */
 export function usePostAuthor(authorId: string) {
   const qc = useQueryClient();
   return useQuery({
     queryKey: queryKeys.user(authorId),
     queryFn: async (): Promise<PostAuthor> => {
-      const cached = qc.getQueryData<PostAuthor>(queryKeys.user(authorId));
+      const cached = pickAuthor(
+        qc.getQueryData<Record<string, unknown>>(queryKeys.user(authorId)),
+      );
       if (cached) return cached;
-      throw new Error(`Unknown user ${authorId}`);
+      const payload = await client.get<unknown>(endpoints.postAuthor(authorId));
+      const author = parsePostAuthor(
+        isApiEnvelope(payload) ? payload.data : payload,
+      );
+      if (!author) throw new Error(`Unknown user ${authorId}`);
+      return author;
     },
     staleTime: 30_000,
     enabled: authorId.length > 0,

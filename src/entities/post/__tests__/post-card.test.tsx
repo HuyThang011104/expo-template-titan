@@ -10,9 +10,14 @@ import { QueryClientProvider, type QueryClient } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 
 import { createQueryClient } from "../../../shared/query/query-client";
+import { queryKeys } from "../../../shared/query/query-keys";
 import { ThemeProvider } from "../../../shared/ui/theme/theme-provider";
-import { mockPost1, mockVideoPost } from "../__fixtures__";
-import { hydrateFeedItem } from "../cache";
+import {
+  mockPost1,
+  mockProcessingVideoPost,
+  mockVideoPost,
+} from "../__fixtures__";
+import { hydratePost } from "../cache";
 import { PostCard } from "../ui/post-card";
 
 const mockPostVideoProps: {
@@ -73,6 +78,10 @@ const author = {
   avatarUrl: "https://picsum.photos/seed/u1/200",
 };
 
+function seedAuthor(qc: QueryClient): void {
+  qc.setQueryData(queryKeys.user(author.id), author);
+}
+
 function makeWrapper(qc: QueryClient) {
   return function Wrapper({ children }: { children: ReactNode }) {
     return (
@@ -111,7 +120,8 @@ describe("PostCard", () => {
 
   it("renders body + author from the seeded canonical (no feed feature)", async () => {
     const qc = testQueryClient();
-    hydrateFeedItem(qc, { post: mockPost1, author });
+    seedAuthor(qc);
+    hydratePost(qc, mockPost1);
 
     await render(<PostCard postId="p-1" />, { wrapper: makeWrapper(qc) });
 
@@ -120,30 +130,30 @@ describe("PostCard", () => {
     expect(screen.getByText(/^@ava ·/)).toBeTruthy();
   });
 
-  it("passes 9:16 metadata and the poster to the video block", async () => {
+  it("passes the 9:16 frame and backend poster to the video block", async () => {
     const qc = testQueryClient();
-    hydrateFeedItem(qc, { post: mockVideoPost, author });
+    seedAuthor(qc);
+    hydratePost(qc, mockVideoPost);
 
     await render(<PostCard postId="p-video" />, { wrapper: makeWrapper(qc) });
 
     expect(screen.getByTestId("stub-post-video")).toBeTruthy();
+    const media = mockVideoPost.media[0];
     expect(mockPostVideoProps.at(-1)).toMatchObject({
-      aspectRatio: 1080 / 1920,
-      posterUrl: mockVideoPost.video?.thumbnailUrl,
+      aspectRatio: 9 / 16,
+      posterUrl: media?.kind === "video" ? media.thumbnailUrl : null,
     });
   });
 
-  it("falls back to 16:9 and no poster for legacy video posts", async () => {
+  it("keeps the 9:16 frame without a poster while processing", async () => {
     const qc = testQueryClient();
-    hydrateFeedItem(qc, {
-      post: { ...mockVideoPost, video: null },
-      author,
-    });
+    seedAuthor(qc);
+    hydratePost(qc, mockProcessingVideoPost);
 
-    await render(<PostCard postId="p-video" />, { wrapper: makeWrapper(qc) });
+    await render(<PostCard postId="p-video-processing" />, { wrapper: makeWrapper(qc) });
 
     expect(mockPostVideoProps.at(-1)).toMatchObject({
-      aspectRatio: 16 / 9,
+      aspectRatio: 9 / 16,
       posterUrl: null,
     });
   });

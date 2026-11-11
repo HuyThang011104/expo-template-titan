@@ -3,7 +3,7 @@
  *
  * - Only file allowed to `setQueryData(queryKeys.post…)` or patch the
  *   home-feed id list. Features call these helpers, never `setQueryData` directly.
- * - `hydrateFeedItem` writes both post and author canonical entries.
+ * - `hydratePost` writes one backend `PostResponseDto` as the canonical post.
  * - `likePost` is read → optimistic flip → server wins → rollback.
  * - `addCreatedPost` writes the canonical entry + prepends page 0 (no full invalidate).
  */
@@ -14,7 +14,7 @@ import { logger } from "@/shared/observability/logger";
 import { queryKeys } from "@/shared/query";
 
 import { deletePostRemote, likePostRemote, updatePostRemote } from "./api";
-import type { FeedWireItem, Post } from "./model";
+import type { Post } from "./model";
 import { parseUpdatePostInput } from "./schema";
 
 /** Overwrite the canonical post. */
@@ -39,31 +39,13 @@ export function patchPost(qc: QueryClient, id: string, patch: Partial<Post>): Po
 }
 
 /**
- * Hydrate one `{ post, author }` wire item; returns `{ postId }`.
- * Author snapshots merge into the canonical user so G2.1 extended fields
- * (bio/cover/link) survive feed hydration — no "chỗ cũ chỗ mới".
- * (Local merge: entity-to-entity imports are banned.)
+ * Hydrate one backend feed/detail post; returns `{ postId }`.
+ * Feed items are `PostResponseDto` with no author: the card fetches the
+ * author separately via `usePostAuthor`.
  */
-export function hydrateFeedItem(qc: QueryClient, item: FeedWireItem): { postId: string } {
-  setPost(qc, item.post);
-  const prev = qc.getQueryData<Record<string, unknown>>(queryKeys.user(item.author.id));
-  if (prev && typeof prev === "object" && ("bio" in prev || "coverUrl" in prev || "link" in prev)) {
-    qc.setQueryData(queryKeys.user(item.author.id), { ...prev, ...item.author });
-  } else {
-    qc.setQueryData(queryKeys.user(item.author.id), {
-      ...item.author,
-      bio: null,
-      coverUrl: null,
-      link: null,
-      // Duplicated defaults (entity-to-entity imports are banned).
-      privacySettings: {
-        messageAudience: "everyone",
-        postVisibility: "public",
-        tagAudience: "everyone",
-      },
-    });
-  }
-  return { postId: item.post.id };
+export function hydratePost(qc: QueryClient, post: Post): { postId: string } {
+  setPost(qc, post);
+  return { postId: post.id };
 }
 
 export type LikeRemoteFn = typeof likePostRemote;

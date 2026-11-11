@@ -8,8 +8,8 @@
 
 import { useInfiniteQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
-import { fetchPost, hydrateFeedItem, parseFeedWireItem } from "@/entities/post";
-import { client } from "@/shared/api";
+import { fetchPost, hydratePost, parsePost } from "@/entities/post";
+import { client, endpoints, unwrapData } from "@/shared/api";
 import { logger } from "@/shared/observability/logger";
 import { queryKeys } from "@/shared/query";
 
@@ -27,14 +27,15 @@ export async function fetchHomeFeedPage(
   cursor: string | null,
   opts: FeedFetchOptions = {},
 ): Promise<HomeFeedPage> {
-  const path = cursor ? `/feed/home?cursor=${encodeURIComponent(cursor)}` : "/feed/home";
-  const data: unknown = await client.get<unknown>(path, { fetchImpl: opts.fetchImpl });
+  const payload = await client.get<unknown>(endpoints.homeFeed(cursor), {
+    fetchImpl: opts.fetchImpl,
+  });
+  const data = unwrapData<{ items?: unknown; nextCursor?: unknown }>(payload);
 
   if (
     data === null ||
     typeof data !== "object" ||
-    !("items" in data) ||
-    !Array.isArray((data as { items: unknown }).items)
+    !Array.isArray(data.items)
   ) {
     logger.warn("[feed] invalid page shape", { cursor });
     throw new Error("[feed] Invalid home feed page");
@@ -43,9 +44,9 @@ export async function fetchHomeFeedPage(
   const raw = data as { items: unknown[]; nextCursor?: unknown };
   const postIds: string[] = [];
   for (const item of raw.items) {
-    const parsed = parseFeedWireItem(item);
+    const parsed = parsePost(item);
     if (!parsed) continue;
-    postIds.push(hydrateFeedItem(qc, parsed).postId);
+    postIds.push(hydratePost(qc, parsed).postId);
   }
 
   return {

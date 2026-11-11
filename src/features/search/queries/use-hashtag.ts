@@ -9,7 +9,7 @@
 
 import { useInfiniteQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
-import { fetchPost, hydrateFeedItem } from "@/entities/post";
+import { fetchPost, hydratePost } from "@/entities/post";
 import { client } from "@/shared/api";
 import { endpoints } from "@/shared/api/endpoints";
 import { logger } from "@/shared/observability/logger";
@@ -46,8 +46,8 @@ export async function fetchHashtagPage(
     throw new Error("[search] Invalid hashtag page");
   }
   const postIds: string[] = [];
-  for (const item of parsed.items) {
-    postIds.push(hydrateFeedItem(qc, item).postId);
+  for (const post of parsed.items) {
+    postIds.push(hydratePost(qc, post).postId);
   }
   return {
     postIds,

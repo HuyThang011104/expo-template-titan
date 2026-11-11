@@ -1,43 +1,71 @@
 /**
- * Optional video metadata attached to a `Post` (spec §12.1).
+ * Backend media display types for posts.
  *
- * `PostMedia` keeps its `{ kind, url }` shape; this only adds playback details
- * for the 9:16 feed. Old posts omit `video`, so every reader must fall back to
- * the legacy 16:9 frame and no poster.
+ * `PostResponseDto.media[]` carries a nullable `displayUrl` union; PROCESSING
+ * and FAILED assets have no URL. The product is vertical video, so every
+ * backend video renders 9:16 regardless of source dimensions.
  */
 
-import { z } from "zod";
+export type MediaStatus =
+  | "PENDING"
+  | "PROCESSING"
+  | "READY"
+  | "FAILED"
+  | "SOFT_DELETED";
 
-export type PostVideo = {
-  durationMs: number;
-  width: number;
-  height: number;
-  thumbnailUrl: string;
-  hasAudio: boolean;
-};
+export type MediaVisibility = "PUBLIC" | "RESTRICTED";
 
-export const postVideoSchema = z.object({
-  durationMs: z.number().int().nonnegative(),
-  width: z.number().int().positive(),
-  height: z.number().int().positive(),
-  thumbnailUrl: z.string().url(),
-  hasAudio: z.boolean(),
-});
+export type VideoDisplayUrl =
+  | {
+      kind: "video-public";
+      mediaId: string;
+      visibility: "PUBLIC";
+      playbackUrl: string;
+      thumbnailUrl: string;
+    }
+  | {
+      kind: "video-restricted";
+      mediaId: string;
+      visibility: "RESTRICTED";
+      playbackUrl: string;
+      thumbnailUrl: string;
+      expiresAt: string;
+    };
 
-/** Old posts and posts without metadata keep the legacy frame. */
+export type ImageDisplayUrl =
+  | {
+      kind: "image-public";
+      mediaId: string;
+      visibility: "PUBLIC";
+      basePath: string;
+      thumbnail: string;
+      original: string;
+    }
+  | {
+      kind: "image-restricted";
+      mediaId: string;
+      visibility: "RESTRICTED";
+      url: string;
+      expiresAt: string;
+    };
+
+/** Backend videos always render as a 9:16 frame (P7). */
+export const VIDEO_ASPECT_RATIO = 9 / 16;
+
+/** Legacy image/text media keeps the old 16:9 frame. */
 export const LEGACY_POST_ASPECT_RATIO = 16 / 9;
 
-export function postVideoAspectRatio(
-  video: PostVideo | null | undefined,
-): number {
-  if (!video || video.width <= 0 || video.height <= 0) {
-    return LEGACY_POST_ASPECT_RATIO;
-  }
-  return video.width / video.height;
+type VideoPosterSource = {
+  kind: string;
+  thumbnailUrl?: string | null;
+};
+
+export function postVideoAspectRatio(media?: { kind: string } | null): number {
+  return media?.kind === "video" ? VIDEO_ASPECT_RATIO : LEGACY_POST_ASPECT_RATIO;
 }
 
 export function postVideoPosterUrl(
-  video: PostVideo | null | undefined,
+  media?: VideoPosterSource | null,
 ): string | null {
-  return video?.thumbnailUrl ?? null;
+  return media?.kind === "video" ? (media.thumbnailUrl ?? null) : null;
 }

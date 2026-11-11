@@ -6,10 +6,22 @@
  * Does not export: raw schema, `__fixtures__`.
  */
 
-export type { FeedWireItem, Post, PostId, PostMedia, PostMediaKind } from "./model";
-// Aliased: the `PostVideo` UI component already owns the plain export name.
-export type { PostVideo as PostVideoMeta } from "./video";
+export type {
+  Post,
+  PostAuthor,
+  PostId,
+  PostMedia,
+  PostMediaKind,
+  PostVisibilityScope,
+} from "./model";
+export type {
+  ImageDisplayUrl,
+  MediaStatus,
+  MediaVisibility,
+  VideoDisplayUrl,
+} from "./video";
 export {
+  createContentPostRemote,
   createPostRemote,
   createVideoPostRemote,
   deletePostRemote,
@@ -17,15 +29,17 @@ export {
   fetchUserPostsRemote,
   likePostRemote,
   updatePostRemote,
+  type CreateContentPostRequest,
   type CreateVideoPostOptions,
   type FetchOptions as PostFetchOptions,
   type UserPostsPage as UserPostsRemotePage,
 } from "./api";
-// Parses wire feed items + composer/edit input + rich text; raw zod schemas stay private.
+// Parses wire posts + composer/edit input + rich text; raw zod schemas stay private.
 export {
   parseCreatePostInput,
   parseCreateVideoPostInput,
-  parseFeedWireItem,
+  parsePost,
+  parsePostAuthor,
   parseUpdatePostInput,
   type CreatePostInput,
   type CreateVideoPostInput,
@@ -36,7 +50,7 @@ export {
   addCreatedPost,
   deletePost,
   getPostData,
-  hydrateFeedItem,
+  hydratePost,
   likePost,
   patchPost,
   removePostEverywhere,
@@ -56,7 +70,6 @@ export {
   useUpdatePost,
   useUserPosts,
   useViewerId,
-  type PostAuthor,
   type QueryFetchOptions as UsePostOptions,
   type UserPostsPage,
 } from "./queries";
