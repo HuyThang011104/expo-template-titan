@@ -1,0 +1,57 @@
+# E2E — video upload state machine (P5).
+#
+# Direct-to-Stream pipeline: init → PUT → notify → poll → post (§5.1).
+# The native export/PUT bytes cannot be scripted in Maestro, so this flow
+# pins the automatable health check (mock backend serves the feed) and
+# documents every kill point with its automated + manual verification.
+#
+# State machine (each arrow is a draft checkpoint — safe to kill the app):
+#   init_video (POST /api/media/videos/init)
+#     kill → retry starts a fresh init (no orphan to resume).
+#   uploading (PUT <uploadUrl>, progress; no Bearer, no auto-retry)
+#     kill → retry re-PUTs the same mediaId/uploadUrl while it is valid,
+#     or re-inits when expiresAt passed.
+#   notifying (POST .../notify-uploaded → PROCESSING)
+#     kill → retry re-sends notify for the same mediaId.
+#   processing (GET /api/media/{id} poll 2s → 3s → 5s, 5-minute timeout)
+#     kill/timeout → retry keeps polling; FAILED clears the session so the
+#     next attempt re-inits (VIDEO_TOO_LONG asks for a re-trim, never auto-cut).
+#   creating_post (POST /api/content/posts, same clientRequestId every retry)
+#     kill/5xx/timeout → retry creates with the same key only; the server
+#     replays the old postId (changed=false) — media is never re-uploaded.
+#
+# Automated coverage (run in CI, no device needed):
+#   pnpm test -- src/features/video-composer/api/__tests__/publish.test.ts
+#     — resumable sessions, expired-URL re-init, 429, processing timeout,
+#       encode failure, 5xx create retry without re-upload, hydrate fallback.
+#   pnpm test -- src/entities/post/__tests__/video-backend.test.ts
+#     — PUBLIC/RESTRICTED HLS, forced-expiry refresh, PROCESSING/FAILED parse.
+#   pnpm test -- src/features/video-composer/lib/__tests__/draft-store.test.ts
+#     — checkpoints survive a store reload (kill) and a fresh export clears a
+#       stale uploaded cover.
+#
+# Manual gates (device matrix + staging, spec §18.4/§18.5):
+#   - dev-client iOS + Android, real network, 60s upload end to end.
+#   - Staging PUBLIC + RESTRICTED sample feed matches PostResponseDto +
+#     status/visibility (G2); force-expire a RESTRICTED URL → Retry fetches a
+#     new one without auto-loop (G3).
+#   - HLS segments play from the manifest token alone; no per-segment token
+#     code (G4) — verify once on staging, record the result here.
+#
+# Run the automatable part locally:
+#   maestro test e2e/flows/video-upload.yaml
+
+appId: com.example.titan.dev
+---
+- launchApp:
+    clearState: true
+- tapOn:
+    id: "sign-in-button"
+- extendedWaitUntil:
+    visible:
+      id: "feed-list"
+    timeout: 30000
+# Mock backend is healthy when the deterministic feed renders; the upload
+# state machine itself is covered by the unit suites listed above.
+- assertVisible:
+    id: "feed-list"

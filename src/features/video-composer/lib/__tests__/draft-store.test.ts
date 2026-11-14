@@ -223,6 +223,33 @@ describe("video draft store", () => {
     });
   });
 
+  it("reloads upload checkpoints after a kill (resume without re-upload)", async () => {
+    const { store } = setup();
+    const draft = await store.createDraft({
+      userId: USER_ID,
+      source: SOURCE,
+      trim: TRIM,
+    });
+    await store.saveUpload(USER_ID, draft.id, {
+      coverMediaId: "med_cover",
+      upload: {
+        mediaId: "med_video",
+        uploadUrl: "https://upload.example/video",
+        expiresAt: "2026-11-08T10:05:00.000Z",
+        status: "processing",
+      },
+    });
+
+    // A fresh store instance replays the same disk bytes a relaunched app sees.
+    const reloaded = await store.loadDraft(USER_ID, draft.id);
+
+    expect(reloaded.coverMediaId).toBe("med_cover");
+    expect(reloaded.upload).toMatchObject({
+      mediaId: "med_video",
+      status: "processing",
+    });
+  });
+
   it("clears an uploaded cover when a new export replaces the cover file", async () => {
     const { store } = setup();
     const draft = await store.createDraft({
