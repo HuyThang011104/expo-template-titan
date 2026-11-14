@@ -15,6 +15,7 @@ import type {
   VideoDraft,
   VideoDraftExport,
   VideoDraftIndexEntry,
+  VideoDraftUploadPatch,
   VideoExportStatus,
 } from "../types";
 import {
@@ -86,6 +87,12 @@ export type VideoDraftStore = {
     userId: string,
     draftId: string,
     nextExport: VideoDraftExport | null,
+  ): Promise<VideoDraft>;
+  /** Persist upload checkpoints without marking a ready export stale. */
+  saveUpload(
+    userId: string,
+    draftId: string,
+    patch: VideoDraftUploadPatch,
   ): Promise<VideoDraft>;
   deleteDraft(userId: string, draftId: string): Promise<void>;
   /** Remove every draft + export for one user (Drafts "Delete all"). */
@@ -329,6 +336,29 @@ export function createVideoDraftStore(
       assertDraftId(draftId);
       const draft = await loadDraft(userId, draftId);
       const validated = validateVideoDraft({ ...draft, export: nextExport });
+      const paths = pathsFor(userId, draftId);
+      await fs.ensureDirectory(paths.directory);
+      await writeDraftJson(validated, paths);
+
+      const index = await readIndex(userId);
+      const entry = await toIndexEntry(validated, paths);
+      await writeIndex(
+        userId,
+        sortIndex([entry, ...index.filter((item) => item.id !== validated.id)]),
+      );
+      return validated;
+    },
+
+    async saveUpload(userId, draftId, patch) {
+      assertDraftId(draftId);
+      const draft = await loadDraft(userId, draftId);
+      const validated = validateVideoDraft({
+        ...draft,
+        ...(patch.coverMediaId !== undefined
+          ? { coverMediaId: patch.coverMediaId }
+          : {}),
+        ...(patch.upload !== undefined ? { upload: patch.upload } : {}),
+      });
       const paths = pathsFor(userId, draftId);
       await fs.ensureDirectory(paths.directory);
       await writeDraftJson(validated, paths);

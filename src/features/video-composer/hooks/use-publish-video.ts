@@ -1,41 +1,60 @@
 /**
- * Publish-time upload state (VC4.2).
+ * Publish-time upload state (VC4.2, P2).
  *
  * Wraps `publishVideoDraft` with:
- * - one upload at a time (`status === "uploading"` disables Post),
- * - app-background abort that keeps the draft and tells the user to return,
- * - `addCreatedPost` on success so feed/detail see the new post instantly.
+ * - one publish at a time (`busy` disables Post),
+ * - progress from the resumable upload stages,
+ * - app-background abort that keeps the draft checkpoint and tells the user
+ *   to return,
+ * - `addCreatedPost` on success, or a feed invalidate when the post exists
+ *   but the hydrate failed.
  */
 
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppState, type AppStateStatus } from "react-native";
 
-import { addCreatedPost, type Post } from "@/entities/post";
+import { addCreatedPost } from "@/entities/post";
 import { ANALYTICS_EVENTS, trackEvent } from "@/shared/analytics";
 import { durationBucket } from "../lib/composition";
 
 import {
+  isPublishError,
   publishVideoDraft,
-  type PublishError,
+  PublishError,
   type PublishErrorCode,
+  type PublishResult,
 } from "../api/publish";
-import type { VideoDraft } from "../types";
+import type { VideoDraft, VideoDraftUploadPatch } from "../types";
 
-export type PublishStatus = "idle" | "uploading" | "succeeded" | "failed";
+export type PublishStatus =
+  | "idle"
+  | "preparing"
+  | "uploading"
+  | "processing"
+  | "posting"
+  | "succeeded"
+  | "failed";
 
 export type UsePublishVideoOptions = {
   draft: VideoDraft | null;
   fetchImpl?: typeof fetch;
-  onSuccess?: (post: Post) => void;
-  subscribeAppState?: (listener: (state: AppStateStatus) => void) => () => void;
+  checkpoint?: (patch: VideoDraftUploadPatch) => unknown;
+  onSuccess?: (result: PublishResult) => void;
+  subscribeAppState?: (
+    listener: (state: AppStateStatus) => void,
+  ) => () => void;
 };
 
 export type UsePublishVideoResult = {
   status: PublishStatus;
+  progress: number;
   error: PublishError | null;
   busy: boolean;
-  publish: (exportPath: string, coverPath: string) => Promise<Post | null>;
+  publish: (
+    exportPath: string,
+    coverPath?: string | null,
+  ) => Promise<PublishResult | null>;
   reset: () => void;
 };
 
@@ -65,10 +84,11 @@ function elapsedBucket(ms: number): string {
 export function usePublishVideo(
   options: UsePublishVideoOptions,
 ): UsePublishVideoResult {
-  const { draft, fetchImpl, onSuccess, subscribeAppState } = options;
+  const { draft, fetchImpl, checkpoint, onSuccess, subscribeAppState } = options;
   const qc = useQueryClient();
 
   const [status, setStatus] = useState<PublishStatus>("idle");
+  const [progress, setProgress] = useState(0);
   const [error, setError] = useState<PublishError | null>(null);
 
   const mountedRef = useRef(true);
@@ -108,21 +128,37 @@ export function usePublishVideo(
   }, [abort, subscribe]);
 
   const reset = useCallback(() => {
-    if (statusRef.current === "uploading") return;
+    if (statusRef.current === "uploading" || statusRef.current === "processing" || statusRef.current === "posting" || statusRef.current === "preparing") return;
     applyStatus("idle");
-    if (mountedRef.current) setError(null);
+    if (mountedRef.current) {
+      setError(null);
+      setProgress(0);
+    }
   }, [applyStatus]);
 
   const publish = useCallback(
-    async (exportPath: string, coverPath: string): Promise<Post | null> => {
-      if (statusRef.current === "uploading") return null;
+    async (
+      exportPath: string,
+      coverPath?: string | null,
+    ): Promise<PublishResult | null> => {
+      if (
+        statusRef.current === "preparing" ||
+        statusRef.current === "uploading" ||
+        statusRef.current === "processing" ||
+        statusRef.current === "posting"
+      ) {
+        return null;
+      }
       if (!draft) return null;
 
       const durationMs = draft.trim.endMs - draft.trim.startMs;
       const controller = new AbortController();
       abortRef.current = controller;
-      applyStatus("uploading");
-      if (mountedRef.current) setError(null);
+      applyStatus("preparing");
+      if (mountedRef.current) {
+        setError(null);
+        setProgress(90);
+      }
       const startedAt = Date.now();
 
       trackEvent(ANALYTICS_EVENTS.videoPublishStarted, {
@@ -131,24 +167,44 @@ export function usePublishVideo(
       });
 
       try {
-        const post = await publishVideoDraft({
+        const result = await publishVideoDraft({
           draft,
           exportPath,
           coverPath,
           fetchImpl,
           signal: controller.signal,
+          onProgress: (next) => {
+            if (!mountedRef.current) return;
+            setProgress(Math.min(100, Math.max(0, next.percent)));
+            if (next.stage === "cover") applyStatus("preparing");
+            else if (next.stage === "upload") applyStatus("uploading");
+            else if (next.stage === "processing") applyStatus("processing");
+            else applyStatus("posting");
+          },
+          onCheckpoint: checkpoint,
         });
 
-        addCreatedPost(qc, post);
+        if (result.post) {
+          addCreatedPost(qc, result.post);
+        } else {
+          // Create succeeded but hydrate failed: the post exists, so refresh
+          // the feed instead of retrying the upload.
+          await qc.invalidateQueries({ queryKey: ["feed"] });
+        }
         applyStatus("succeeded");
+        if (mountedRef.current) setProgress(100);
         trackEvent(ANALYTICS_EVENTS.videoPublishSucceeded, {
           durationBucket: durationBucket(durationMs),
           uploadElapsedBucket: elapsedBucket(Date.now() - startedAt),
         });
-        onSuccess?.(post);
-        return post;
+        onSuccess?.(result);
+        return result;
       } catch (failure) {
-        const typed = failure as PublishError;
+        const typed = (
+          isPublishError(failure)
+            ? failure
+            : new PublishError("FAILED", { retryable: true, stage: "post" })
+        ) as PublishError;
         applyStatus("failed");
         if (mountedRef.current) setError(typed);
         trackEvent(ANALYTICS_EVENTS.videoPublishFailed, {
@@ -161,13 +217,18 @@ export function usePublishVideo(
         abortRef.current = null;
       }
     },
-    [applyStatus, draft, fetchImpl, onSuccess, qc],
+    [applyStatus, checkpoint, draft, fetchImpl, onSuccess, qc],
   );
 
   return {
     status,
+    progress,
     error,
-    busy: status === "uploading",
+    busy:
+      status === "preparing" ||
+      status === "uploading" ||
+      status === "processing" ||
+      status === "posting",
     publish,
     reset,
   };

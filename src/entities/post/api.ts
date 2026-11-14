@@ -10,15 +10,13 @@ import { client, endpoints, unwrapData } from "@/shared/api";
 import { logger } from "@/shared/observability/logger";
 
 import type { Post } from "./model";
-import { parsePost, type CreateVideoPostInput } from "./schema";
+import { parsePost } from "./schema";
 
 export type FetchOptions = {
   fetchImpl?: typeof fetch;
 };
 
-export type CreateVideoPostOptions = FetchOptions & {
-  /** Same key for every retry of the same draft (`draft.clientPostId`). */
-  idempotencyKey: string;
+export type CreatePostIdOptions = FetchOptions & {
   timeoutMs?: number;
   signal?: AbortSignal;
 };
@@ -83,43 +81,9 @@ export async function createPostRemote(
 }
 
 /**
- * POST `/api/content/posts` for a video post (P2 rewrites orchestration).
- * P0 only aligns the path + `{ postId }` hydration.
- */
-export async function createVideoPostRemote(
-  input: CreateVideoPostInput,
-  opts: CreateVideoPostOptions,
-): Promise<Post | null> {
-  const payload = await client.post<unknown>(
-    endpoints.createContentPost(),
-    {
-      body: input.body,
-      mediaIds: [input.videoMediaId],
-      video: {
-        durationMs: input.durationMs,
-        width: input.width,
-        height: input.height,
-        coverMediaId: input.coverMediaId,
-        hasAudio: input.hasAudio,
-      },
-    },
-    {
-      fetchImpl: opts.fetchImpl,
-      timeoutMs: opts.timeoutMs ?? 30_000,
-      signal: opts.signal,
-      headers: { "Idempotency-Key": opts.idempotencyKey },
-    },
-  );
-  const postId = parsePostId(payload);
-  if (!postId) {
-    logger.warn("[post] invalid create-video-post response");
-    return null;
-  }
-  return fetchPost(postId, opts);
-}
-
-/**
  * POST `/api/content/posts` with the backend create contract (P2 publish).
+ * Returns `{ postId }` only; the caller hydrates with `fetchPost` and treats
+ * a failed hydrate as a published post with a delayed feed update.
  */
 export type CreateContentPostRequest = {
   ownerType: "USER";
@@ -129,18 +93,16 @@ export type CreateContentPostRequest = {
   content: string | null;
   mediaIds: string[];
   coverMediaId?: string;
-  clientRequestId?: string;
+  /** Same key for every retry of the same draft (`draft.clientPostId`). */
+  clientRequestId: string;
   poll: null;
   publishImmediately: true;
 };
 
 export async function createContentPostRemote(
   request: CreateContentPostRequest,
-  opts: FetchOptions & {
-    timeoutMs?: number;
-    signal?: AbortSignal;
-  } = {},
-): Promise<Post | null> {
+  opts: CreatePostIdOptions = {},
+): Promise<string | null> {
   const payload = await client.post<unknown>(endpoints.createContentPost(), request, {
     fetchImpl: opts.fetchImpl,
     timeoutMs: opts.timeoutMs ?? 30_000,
@@ -151,7 +113,7 @@ export async function createContentPostRemote(
     logger.warn("[post] invalid create-content-post response");
     return null;
   }
-  return fetchPost(postId, opts);
+  return postId;
 }
 
 /**

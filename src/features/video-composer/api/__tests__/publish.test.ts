@@ -1,16 +1,17 @@
 /**
- * VC4.1 publish orchestration: cover → video → post order, Idempotency-Key,
- * no video auto-retry, PARSE retry once, and §11.5 error mapping.
+ * P2 publish orchestration: cover optional, resumable video stages, new
+ * create-post contract, create retry with the same `clientRequestId`, and
+ * hydrate fallback.
  *
- * Upload/post transports are mocked at the module seam; the wire details are
- * covered by the shared upload + entity schema tests.
+ * Transports are mocked at the module seam; the wire details are covered by
+ * the shared upload + entity schema tests.
  */
 
 import { ApiError } from "@/shared/api/errors";
 
 import { createVideoDraft } from "../../lib/draft-schema";
 import { buildUserKey, draftPaths } from "../../lib/paths";
-import type { VideoDraftSource } from "../../types";
+import type { VideoDraft, VideoDraftSource } from "../../types";
 import { PublishError, publishVideoDraft } from "../publish";
 
 jest.mock("react-native-skia-webgpu-video", () => ({
@@ -20,7 +21,8 @@ jest.mock("react-native-skia-webgpu-video", () => ({
   getVideoResourceStats: jest.fn(),
 }));
 
-const mockCreateVideoPostRemote = jest.fn();
+const mockCreateContentPostRemote = jest.fn();
+const mockFetchPost = jest.fn();
 const mockPresignImage = jest.fn();
 const mockPutImage = jest.fn();
 const mockConfirmImage = jest.fn();
@@ -28,11 +30,12 @@ const mockInitVideo = jest.fn();
 const mockPutToUploadUrl = jest.fn();
 const mockNotifyUploaded = jest.fn();
 const mockPollUntilReady = jest.fn();
+const mockCheckpoint = jest.fn();
 
 jest.mock("@/entities/post", () => ({
-  createVideoPostRemote: (...args: unknown[]) =>
-    mockCreateVideoPostRemote(...args),
-  parseCreateVideoPostInput: (input: unknown) => input,
+  createContentPostRemote: (...args: unknown[]) =>
+    mockCreateContentPostRemote(...args),
+  fetchPost: (...args: unknown[]) => mockFetchPost(...args),
 }));
 
 jest.mock("@/shared/media", () => ({
@@ -74,36 +77,62 @@ const CREATED_POST = {
   id: "post_789",
   authorId: USER_ID,
   body: "Hello",
-  media: [{ kind: "video" as const, url: "https://cdn.example/video/1.mp4" }],
-  video: {
-    durationMs: 37_000,
-    width: 1080,
-    height: 1920,
-    thumbnailUrl: "https://cdn.example/cover/1.jpg",
-    hasAudio: true,
-  },
+  media: [],
   likeCount: 0,
   likedByMe: false,
+  visibilityScope: "PUBLIC",
   createdAt: "2026-11-09T10:00:00.000Z",
 };
 
-function draft() {
-  return createVideoDraft({
-    userId: USER_ID,
-    source: SOURCE,
-    trim: { startMs: 0, endMs: 37_000 },
-    id: DRAFT_ID,
-    clientPostId: CLIENT_ID,
-    now: new Date("2026-11-09T09:00:00.000Z"),
-  });
+function futureExpiresAt(): string {
+  return new Date(Date.now() + 30 * 60_000).toISOString();
 }
 
-function apiError(status: number, code: "HTTP" | "NETWORK" | "PARSE" | "TIMEOUT"): ApiError {
+function readyUpload(overrides: Record<string, unknown> = {}) {
+  return {
+    mediaId: "med_video",
+    uploadUrl: "https://upload.example/video",
+    expiresAt: futureExpiresAt(),
+    status: "ready" as const,
+    ...overrides,
+  };
+}
+
+function draft(overrides: Partial<VideoDraft> = {}): VideoDraft {
+  return {
+    ...createVideoDraft({
+      userId: USER_ID,
+      source: SOURCE,
+      trim: { startMs: 0, endMs: 37_000 },
+      id: DRAFT_ID,
+      clientPostId: CLIENT_ID,
+      now: new Date("2026-11-09T09:00:00.000Z"),
+    }),
+    caption: "Hello",
+    ...overrides,
+  };
+}
+
+function apiError(
+  status: number,
+  code: "HTTP" | "NETWORK" | "PARSE" | "TIMEOUT",
+  extra: { retryAfterSeconds?: number; serverCode?: string } = {},
+): ApiError {
   return new ApiError({
     status: status === 0 ? null : status,
     code,
-    url: "/uploads",
+    url: "/api/content/posts",
     message: "failed",
+    serverCode: extra.serverCode ?? null,
+    retryAfterSeconds: extra.retryAfterSeconds ?? null,
+  });
+}
+
+function mediaError(code: string, reason: string | null = null): Error {
+  return Object.assign(new Error(code), {
+    name: "MediaError",
+    code,
+    reason,
   });
 }
 
@@ -116,12 +145,14 @@ async function catchError(promise: Promise<unknown>): Promise<unknown> {
   throw new Error("expected promise to reject");
 }
 
-function publish(fetchImpl: typeof fetch = jest.fn()) {
+function publish(overrides: Record<string, unknown> = {}) {
   return publishVideoDraft({
     draft: draft(),
     exportPath: paths.exportFile,
     coverPath: paths.cover,
-    fetchImpl,
+    fetchImpl: jest.fn(),
+    onCheckpoint: mockCheckpoint,
+    ...(overrides as object),
   });
 }
 
@@ -164,13 +195,14 @@ describe("publishVideoDraft", () => {
       displayUrl: null,
       failureReason: null,
     });
-    mockCreateVideoPostRemote.mockResolvedValue(CREATED_POST);
+    mockCreateContentPostRemote.mockResolvedValue("post_789");
+    mockFetchPost.mockResolvedValue(CREATED_POST);
   });
 
-  it("runs cover then video pipeline then post with the idempotency key", async () => {
-    const post = await publish();
+  it("uploads cover then video then creates the post with the new contract", async () => {
+    const result = await publish();
 
-    expect(post.id).toBe("post_789");
+    expect(result).toEqual({ postId: "post_789", post: CREATED_POST });
     expect(mockPresignImage).toHaveBeenCalledTimes(1);
     expect(mockPutImage).toHaveBeenCalledTimes(1);
     expect(mockConfirmImage).toHaveBeenCalledTimes(1);
@@ -178,18 +210,18 @@ describe("publishVideoDraft", () => {
     expect(mockPutToUploadUrl).toHaveBeenCalledTimes(1);
     expect(mockNotifyUploaded).toHaveBeenCalledTimes(1);
     expect(mockPollUntilReady).toHaveBeenCalledTimes(1);
-    expect(mockCreateVideoPostRemote).toHaveBeenCalledTimes(1);
+    expect(mockCreateContentPostRemote).toHaveBeenCalledTimes(1);
+    expect(mockFetchPost).toHaveBeenCalledWith("post_789", expect.anything());
 
-    const [presignInput, presignOptions] = mockPresignImage.mock.calls[0] as [
+    const [presignInput] = mockPresignImage.mock.calls[0] as [
       Record<string, unknown>,
-      { fetchImpl?: typeof fetch },
     ];
     expect(presignInput).toEqual({
       mimeType: "image/jpeg",
       ownerType: "USER",
       ownerId: USER_ID,
     });
-    expect(presignOptions.fetchImpl).toBeDefined();
+    expect(presignInput).not.toHaveProperty("schoolId");
 
     const [putImageInput] = mockPutImage.mock.calls[0] as [
       Record<string, unknown>,
@@ -204,27 +236,123 @@ describe("publishVideoDraft", () => {
     expect(initInput).toEqual({ mimeType: "video/mp4" });
     expect(initInput).not.toHaveProperty("schoolId");
 
-    const [putVideoInput] = mockPutToUploadUrl.mock.calls[0] as [
+    const [createRequest] = mockCreateContentPostRemote.mock.calls[0] as [
       Record<string, unknown>,
     ];
-    expect(putVideoInput).toMatchObject({
+    expect(createRequest).toEqual({
+      ownerType: "USER",
+      ownerId: USER_ID,
+      visibilityScope: "PUBLIC",
+      visibilityRefId: null,
+      content: "Hello",
+      mediaIds: ["med_video"],
+      coverMediaId: "med_cover",
+      clientRequestId: CLIENT_ID,
+      poll: null,
+      publishImmediately: true,
+    });
+    expect(createRequest).not.toHaveProperty("schoolId");
+    expect(createRequest).not.toHaveProperty("body");
+    expect(createRequest).not.toHaveProperty("video");
+  });
+
+  it("skips the cover pipeline when no cover path is provided", async () => {
+    const result = await publish({ coverPath: undefined });
+
+    expect(result.postId).toBe("post_789");
+    expect(mockPresignImage).not.toHaveBeenCalled();
+    expect(mockPutImage).not.toHaveBeenCalled();
+    expect(mockConfirmImage).not.toHaveBeenCalled();
+
+    const [createRequest] = mockCreateContentPostRemote.mock.calls[0] as [
+      Record<string, unknown>,
+    ];
+    expect(createRequest).not.toHaveProperty("coverMediaId");
+  });
+
+  it("resumes an uploaded session at notify without re-uploading", async () => {
+    const result = await publish({
+      coverPath: undefined,
+      draft: draft({
+        coverMediaId: "med_cover",
+        upload: {
+          mediaId: "med_video",
+          uploadUrl: "https://upload.example/video",
+          expiresAt: futureExpiresAt(),
+          status: "uploaded",
+        },
+      }),
+    });
+
+    expect(result.postId).toBe("post_789");
+    expect(mockInitVideo).not.toHaveBeenCalled();
+    expect(mockPutToUploadUrl).not.toHaveBeenCalled();
+    expect(mockNotifyUploaded).toHaveBeenCalledTimes(1);
+    expect(mockPollUntilReady).toHaveBeenCalledTimes(1);
+  });
+
+  it("resumes a processing session at poll without PUT or notify", async () => {
+    const result = await publish({
+      coverPath: undefined,
+      draft: draft({
+        coverMediaId: "med_cover",
+        upload: {
+          mediaId: "med_video",
+          uploadUrl: "https://upload.example/video",
+          expiresAt: futureExpiresAt(),
+          status: "processing",
+        },
+      }),
+    });
+
+    expect(result.postId).toBe("post_789");
+    expect(mockInitVideo).not.toHaveBeenCalled();
+    expect(mockPutToUploadUrl).not.toHaveBeenCalled();
+    expect(mockNotifyUploaded).not.toHaveBeenCalled();
+    expect(mockPollUntilReady).toHaveBeenCalledTimes(1);
+  });
+
+  it("uses a ready session to create the post without touching media", async () => {
+    const result = await publish({
+      coverPath: undefined,
+      draft: draft({ coverMediaId: null, upload: readyUpload() }),
+    });
+
+    expect(result.postId).toBe("post_789");
+    expect(mockInitVideo).not.toHaveBeenCalled();
+    expect(mockPutToUploadUrl).not.toHaveBeenCalled();
+    expect(mockNotifyUploaded).not.toHaveBeenCalled();
+    expect(mockPollUntilReady).not.toHaveBeenCalled();
+
+    const [createRequest] = mockCreateContentPostRemote.mock.calls[0] as [
+      Record<string, unknown>,
+    ];
+    expect(createRequest).toMatchObject({ mediaIds: ["med_video"] });
+    expect(createRequest).not.toHaveProperty("coverMediaId");
+  });
+
+  it("re-inits an expired session instead of using the old upload URL", async () => {
+    await publish({
+      coverPath: undefined,
+      draft: draft({
+        coverMediaId: "med_cover",
+        upload: readyUpload({
+          status: "initialized",
+          uploadUrl: "https://upload.example/expired",
+          expiresAt: "2026-11-09T08:00:00.000Z",
+        }),
+      }),
+    });
+
+    expect(mockCheckpoint).toHaveBeenCalledWith({ upload: null });
+    expect(mockInitVideo).toHaveBeenCalledTimes(1);
+    const [putInput] = mockPutToUploadUrl.mock.calls[0] as [
+      Record<string, unknown>,
+    ];
+    expect(putInput).toMatchObject({
       fileUri: paths.exportFile,
       uploadUrl: "https://upload.example/video",
     });
-
-    const [input, options] = mockCreateVideoPostRemote.mock.calls[0] as [
-      Record<string, unknown>,
-      { idempotencyKey: string },
-    ];
-    expect(input).toMatchObject({
-      videoMediaId: "med_video",
-      coverMediaId: "med_cover",
-      durationMs: 37_000,
-      width: 1080,
-      height: 1920,
-      hasAudio: true,
-    });
-    expect(options.idempotencyKey).toBe(CLIENT_ID);
   });
 
   it("maps a 413 on the cover to TOO_LARGE without uploading the video", async () => {
@@ -237,7 +365,7 @@ describe("publishVideoDraft", () => {
     expect(error.retryable).toBe(false);
     expect(error.stage).toBe("cover");
     expect(mockInitVideo).not.toHaveBeenCalled();
-    expect(mockCreateVideoPostRemote).not.toHaveBeenCalled();
+    expect(mockCreateContentPostRemote).not.toHaveBeenCalled();
   });
 
   it("keeps a video 5xx retryable and never calls the post endpoint", async () => {
@@ -249,27 +377,100 @@ describe("publishVideoDraft", () => {
     expect(error.retryable).toBe(true);
     expect(error.stage).toBe("video");
     expect(mockInitVideo).toHaveBeenCalledTimes(1);
-    expect(mockCreateVideoPostRemote).not.toHaveBeenCalled();
+    expect(mockCreateContentPostRemote).not.toHaveBeenCalled();
   });
 
-  it("maps a network drop on the post step to NETWORK and keeps the draft", async () => {
-    mockCreateVideoPostRemote.mockRejectedValue(apiError(0, "NETWORK"));
+  it("maps rate limiting with the server retry-after hint", async () => {
+    mockInitVideo.mockRejectedValue(
+      apiError(429, "HTTP", {
+        serverCode: "MEDIA.RATE_LIMITED",
+        retryAfterSeconds: 42,
+      }),
+    );
 
-    const error = (await catchError(publish())) as PublishError;
+    const error = (await catchError(
+      publish({ coverPath: undefined }),
+    )) as PublishError;
 
-    expect(error.code).toBe("NETWORK");
+    expect(error.code).toBe("RATE_LIMITED");
     expect(error.retryable).toBe(true);
-    expect(error.stage).toBe("post");
-    expect(mockCreateVideoPostRemote).toHaveBeenCalledTimes(1);
+    expect(error.retryAfterSeconds).toBe(42);
+    expect(error.stage).toBe("video");
+  });
+
+  it("keeps a processing timeout resumable instead of clearing the session", async () => {
+    mockPollUntilReady.mockRejectedValue(mediaError("PROCESSING_TIMEOUT"));
+
+    const error = (await catchError(
+      publish({ coverPath: undefined }),
+    )) as PublishError;
+
+    expect(error.code).toBe("TIMEOUT");
+    expect(error.retryable).toBe(true);
+    expect(error.stage).toBe("video");
+    expect(mockCheckpoint).not.toHaveBeenCalledWith({ upload: null });
+  });
+
+  it("clears an encode failure so retry starts a new init", async () => {
+    mockPollUntilReady.mockRejectedValue(
+      mediaError("PROCESSING_FAILED", "VIDEO_TOO_LONG"),
+    );
+
+    const error = (await catchError(
+      publish({ coverPath: undefined }),
+    )) as PublishError;
+
+    expect(error.code).toBe("TOO_LARGE");
+    expect(error.retryable).toBe(false);
+    expect(mockCheckpoint).toHaveBeenCalledWith({ upload: null });
+  });
+
+  it("lets a 5xx create retry with the same idempotency key and no re-upload", async () => {
+    mockCreateContentPostRemote.mockRejectedValueOnce(apiError(500, "HTTP"));
+    const first = (await catchError(publish())) as PublishError;
+
+    expect(first.code).toBe("SERVER");
+    expect(first.stage).toBe("post");
+    expect(mockInitVideo).toHaveBeenCalledTimes(1);
+    expect(mockPutToUploadUrl).toHaveBeenCalledTimes(1);
+    expect(mockNotifyUploaded).toHaveBeenCalledTimes(1);
+    expect(mockPollUntilReady).toHaveBeenCalledTimes(1);
+    expect(mockCreateContentPostRemote).toHaveBeenCalledTimes(1);
+
+    jest.clearAllMocks();
+    mockCreateContentPostRemote.mockResolvedValue("post_789");
+    const second = await publish({
+      draft: draft({ coverMediaId: "med_cover", upload: readyUpload() }),
+    });
+
+    expect(second).toEqual({ postId: "post_789", post: CREATED_POST });
+    expect(mockInitVideo).not.toHaveBeenCalled();
+    expect(mockPutToUploadUrl).not.toHaveBeenCalled();
+    expect(mockNotifyUploaded).not.toHaveBeenCalled();
+    expect(mockPollUntilReady).not.toHaveBeenCalled();
+    const [createRequest] = mockCreateContentPostRemote.mock.calls[0] as [
+      Record<string, unknown>,
+    ];
+    expect(createRequest).toMatchObject({ clientRequestId: CLIENT_ID });
+  });
+
+  it("returns the post id when the hydrate fails instead of retrying upload", async () => {
+    mockFetchPost.mockRejectedValue(apiError(0, "NETWORK"));
+
+    const result = await publish({ coverPath: undefined });
+
+    expect(result).toEqual({ postId: "post_789", post: null });
+    expect(mockCreateContentPostRemote).toHaveBeenCalledTimes(1);
+    expect(mockInitVideo).toHaveBeenCalledTimes(1);
   });
 
   it("retries an invalid post response exactly once then fails with PARSE", async () => {
-    mockCreateVideoPostRemote.mockResolvedValue(null);
+    mockCreateContentPostRemote.mockResolvedValue(null);
 
-    const error = (await catchError(publish())) as PublishError;
+    const error = (await catchError(publish({ coverPath: undefined }))) as PublishError;
 
     expect(error.code).toBe("PARSE");
     expect(error.retryable).toBe(true);
-    expect(mockCreateVideoPostRemote).toHaveBeenCalledTimes(2);
+    expect(mockCreateContentPostRemote).toHaveBeenCalledTimes(2);
   });
 });

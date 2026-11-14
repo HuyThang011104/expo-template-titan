@@ -23,26 +23,23 @@ export type {
 export {
   createContentPostRemote,
   createPostRemote,
-  createVideoPostRemote,
   deletePostRemote,
   fetchPost,
   fetchUserPostsRemote,
   likePostRemote,
   updatePostRemote,
   type CreateContentPostRequest,
-  type CreateVideoPostOptions,
+  type CreatePostIdOptions,
   type FetchOptions as PostFetchOptions,
   type UserPostsPage as UserPostsRemotePage,
 } from "./api";
 // Parses wire posts + composer/edit input + rich text; raw zod schemas stay private.
 export {
   parseCreatePostInput,
-  parseCreateVideoPostInput,
   parsePost,
   parsePostAuthor,
   parseUpdatePostInput,
   type CreatePostInput,
-  type CreateVideoPostInput,
   type UpdatePostInput,
 } from "./schema";
 export { parseRichText, type RichSegment } from "./rich-text";

@@ -143,6 +143,29 @@ export type VideoDraftExport = {
   errorCode: string | null;
 };
 
+export type VideoDraftUploadStatus =
+  | "initialized"
+  | "uploaded"
+  | "processing"
+  | "ready";
+
+/**
+ * Persisted direct-to-Stream upload session so a retry only repeats the failed
+ * step (`initialized` → PUT, `uploaded` → notify, `processing` → poll,
+ * `ready` → create post).
+ */
+export type VideoDraftUpload = {
+  mediaId: string;
+  uploadUrl: string;
+  expiresAt: string;
+  status: VideoDraftUploadStatus;
+};
+
+export type VideoDraftUploadPatch = {
+  coverMediaId?: string | null;
+  upload?: VideoDraftUpload | null;
+};
+
 export type VideoDraft = {
   schemaVersion: 1;
   id: string;
@@ -159,6 +182,10 @@ export type VideoDraft = {
   audio: VideoDraftAudio;
   caption: string;
   export: VideoDraftExport | null;
+  /** Confirmed cover image media id; `null` means use the Stream thumbnail. */
+  coverMediaId: string | null;
+  /** Video upload session, persisted for retry/resume. */
+  upload: VideoDraftUpload | null;
 };
 
 /** Index summary stored once per user (`videoDrafts.<userKey>`). */

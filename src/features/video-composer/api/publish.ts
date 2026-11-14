@@ -1,16 +1,19 @@
 /**
- * Video publish orchestration (VC4.1, spec §11).
+ * Video publish orchestration (P2, spec §5).
  *
- * Order is cover → video → post (spec §11.1): the small cover fails fast, and
- * a failed video leaves only a cheap orphan cover (server TTL 24h). The video
- * upload never auto-retries; Retry is a user action that reuses the draft's
- * `clientPostId` so the server can dedupe. Errors are normalized to a typed
- * `PublishError` so the publish screen can show a message and a retry affordance.
+ * Order is cover → video → post: the small cover fails fast, and a failed
+ * video leaves only a cheap orphan cover (server TTL 24h). Upload stages are
+ * checkpointed to the draft so Retry only repeats the failed step:
+ * initialized → PUT, uploaded → notify, processing → poll, ready → create post.
+ * The video PUT never auto-retries and `clientRequestId` makes create-post
+ * retries idempotent. Errors are normalized to a typed `PublishError` so the
+ * publish screen can show a message and a retry affordance.
  */
 
 import {
-  createVideoPostRemote,
-  parseCreateVideoPostInput,
+  createContentPostRemote,
+  fetchPost,
+  type CreateContentPostRequest,
   type Post,
 } from "@/entities/post";
 import { isApiError } from "@/shared/api/errors";
@@ -24,11 +27,29 @@ import {
   putImage,
   putToUploadUrl,
 } from "@/shared/media";
+import { logger } from "@/shared/observability/logger";
 
-import { EXPORT_HEIGHT, EXPORT_WIDTH, hasAudibleAudio } from "../lib/composition";
-import type { VideoDraft } from "../types";
+import type {
+  VideoDraft,
+  VideoDraftUpload,
+  VideoDraftUploadPatch,
+} from "../types";
 
 export type PublishStage = "cover" | "video" | "post";
+
+export type PublishProgressStage = "cover" | "upload" | "processing" | "post";
+
+export type PublishProgress = {
+  stage: PublishProgressStage;
+  /** 0-100; the export pass owns 0-90, publish owns 90-100. */
+  percent: number;
+};
+
+export type PublishResult = {
+  postId: string;
+  /** `null` when create succeeded but the post hydrate failed. */
+  post: Post | null;
+};
 
 export type PublishErrorCode =
   | "AUTH"
@@ -47,6 +68,7 @@ export type PublishErrorCode =
 type PublishErrorOptions = {
   retryable?: boolean;
   httpStatus?: number | null;
+  retryAfterSeconds?: number | null;
   stage?: PublishStage;
   message?: string;
 };
@@ -70,6 +92,7 @@ export class PublishError extends Error {
   readonly code: PublishErrorCode;
   readonly retryable: boolean;
   readonly httpStatus: number | null;
+  readonly retryAfterSeconds: number | null;
   readonly stage: PublishStage;
 
   constructor(code: PublishErrorCode, options: PublishErrorOptions = {}) {
@@ -78,6 +101,7 @@ export class PublishError extends Error {
     this.code = code;
     this.retryable = options.retryable ?? false;
     this.httpStatus = options.httpStatus ?? null;
+    this.retryAfterSeconds = options.retryAfterSeconds ?? null;
     this.stage = options.stage ?? "post";
   }
 }
@@ -86,7 +110,7 @@ export function isPublishError(error: unknown): error is PublishError {
   return error instanceof PublishError;
 }
 
-/** Normalize any upload/post failure into a typed, UI-safe error (§11.5). */
+/** Normalize any upload/post failure into a typed, UI-safe error (spec §5.3). */
 export function mapPublishError(
   error: unknown,
   stage: PublishStage,
@@ -186,6 +210,7 @@ export function mapPublishError(
       return new PublishError("RATE_LIMITED", {
         retryable: true,
         httpStatus: status,
+        retryAfterSeconds: error.retryAfterSeconds,
         stage,
       });
     }
@@ -208,103 +233,207 @@ export function mapPublishError(
 
 export type PublishDraftVideoInput = {
   draft: VideoDraft;
-  /** Rendered MP4 path (`draft.export.path`). */
+  /** Rendered MP4 path (`draft.export.path`). Not read when the video is READY. */
   exportPath: string;
-  /** JPEG cover path inside the draft folder. */
-  coverPath: string;
+  /** JPEG cover path inside the draft folder; omitted = Stream thumbnail. */
+  coverPath?: string | null;
   fetchImpl?: typeof fetch;
   signal?: AbortSignal;
+  onProgress?: (progress: PublishProgress) => void;
+  onCheckpoint?: (patch: VideoDraftUploadPatch) => unknown;
 };
 
+function isUploadExpired(upload: VideoDraftUpload): boolean {
+  const expiresAt = Date.parse(upload.expiresAt);
+  return !Number.isFinite(expiresAt) || expiresAt <= Date.now();
+}
+
+function shouldClearUploadSession(error: unknown): boolean {
+  return (
+    isMediaError(error) &&
+    (error.code === "PROCESSING_FAILED" || error.code === "SOFT_DELETED")
+  );
+}
+
+async function uploadVideoSession(
+  draft: VideoDraft,
+  exportPath: string,
+  input: Pick<
+    PublishDraftVideoInput,
+    "fetchImpl" | "signal" | "onProgress" | "onCheckpoint"
+  >,
+): Promise<VideoDraftUpload> {
+  const { fetchImpl, signal, onProgress, onCheckpoint } = input;
+  const request = { fetchImpl, signal };
+  let upload = draft.upload;
+
+  if (!upload || isUploadExpired(upload)) {
+    if (upload) {
+      upload = null;
+      await onCheckpoint?.({ upload: null });
+    }
+    const init = await initVideo({ mimeType: "video/mp4" }, request);
+    upload = {
+      mediaId: init.mediaId,
+      uploadUrl: init.uploadUrl,
+      expiresAt: init.expiresAt,
+      status: "initialized",
+    };
+    await onCheckpoint?.({ upload });
+  }
+
+  if (upload.status === "initialized") {
+    onProgress?.({ stage: "upload", percent: 90 });
+    await putToUploadUrl({
+      fileUri: exportPath,
+      uploadUrl: upload.uploadUrl,
+      expiresAt: upload.expiresAt,
+      onProgress: ({ bytesSent, totalBytes }) => {
+        if (totalBytes <= 0) return;
+        onProgress?.({
+          stage: "upload",
+          percent: 90 + (bytesSent / totalBytes) * 7,
+        });
+      },
+      signal,
+    });
+    upload = { ...upload, status: "uploaded" };
+    await onCheckpoint?.({ upload });
+  }
+
+  if (upload.status === "uploaded") {
+    onProgress?.({ stage: "processing", percent: 97 });
+    await notifyUploaded(upload.mediaId, request);
+    upload = { ...upload, status: "processing" };
+    await onCheckpoint?.({ upload });
+  }
+
+  if (upload.status === "processing") {
+    try {
+      onProgress?.({ stage: "processing", percent: 98 });
+      await pollUntilReady(upload.mediaId, {
+        ...request,
+        timeoutMs: 5 * 60_000,
+        onStatus: () => onProgress?.({ stage: "processing", percent: 98 }),
+      });
+      upload = { ...upload, status: "ready" };
+      await onCheckpoint?.({ upload });
+      onProgress?.({ stage: "processing", percent: 99 });
+      return upload;
+    } catch (error) {
+      if (shouldClearUploadSession(error)) {
+        await onCheckpoint?.({ upload: null });
+      }
+      throw error;
+    }
+  }
+
+  return upload;
+}
+
+async function uploadCover(
+  draft: VideoDraft,
+  coverPath: string | null | undefined,
+  input: Pick<
+    PublishDraftVideoInput,
+    "fetchImpl" | "signal" | "onProgress" | "onCheckpoint"
+  >,
+): Promise<string | null> {
+  if (draft.coverMediaId) return draft.coverMediaId;
+  if (!coverPath) return null;
+
+  const { fetchImpl, signal, onProgress, onCheckpoint } = input;
+  const request = { fetchImpl, signal };
+  onProgress?.({ stage: "cover", percent: 90 });
+  const presign = await presignImage(
+    {
+      mimeType: "image/jpeg",
+      ownerType: "USER",
+      ownerId: draft.userId,
+    },
+    { ...request, timeoutMs: 60_000 },
+  );
+  await putImage({
+    fileUri: coverPath,
+    uploadUrl: presign.uploadUrl,
+    headers: presign.headers,
+    expiresAt: presign.expiresAt,
+    signal,
+  });
+  const confirmed = await confirmImage(presign.mediaId, {
+    ...request,
+    timeoutMs: 60_000,
+  });
+  await onCheckpoint?.({ coverMediaId: confirmed.mediaId });
+  return confirmed.mediaId;
+}
+
 /**
- * Upload cover + MP4 and create the post. Throws `PublishError` for every
- * failure, including an invalid response after one post-parse retry.
+ * Upload cover + MP4 and create the post. Returns `{ postId }` plus the
+ * hydrated post when available; a failed hydrate still means the post was
+ * created, so callers invalidate the feed instead of retrying the upload.
  */
 export async function publishVideoDraft(
   input: PublishDraftVideoInput,
-): Promise<Post> {
+): Promise<PublishResult> {
   const { draft, exportPath, coverPath, fetchImpl, signal } = input;
-  const durationMs = draft.trim.endMs - draft.trim.startMs;
-  const hasAudio = hasAudibleAudio(draft.audio);
   const request = { fetchImpl, signal };
 
-  let coverMediaId: string;
+  let coverMediaId: string | null;
   try {
-    const presign = await presignImage(
-      {
-        mimeType: "image/jpeg",
-        ownerType: "USER",
-        ownerId: draft.userId,
-      },
-      { ...request, timeoutMs: 60_000 },
-    );
-    await putImage({
-      fileUri: coverPath,
-      uploadUrl: presign.uploadUrl,
-      headers: presign.headers,
-      expiresAt: presign.expiresAt,
-      signal,
-    });
-    const confirmed = await confirmImage(presign.mediaId, {
-      ...request,
-      timeoutMs: 60_000,
-    });
-    coverMediaId = confirmed.mediaId;
+    coverMediaId = await uploadCover(draft, coverPath, input);
   } catch (error) {
     throw mapPublishError(error, "cover");
   }
 
   let videoMediaId: string;
   try {
-    const init = await initVideo({ mimeType: "video/mp4" }, request);
-    await putToUploadUrl({
-      fileUri: exportPath,
-      uploadUrl: init.uploadUrl,
-      expiresAt: init.expiresAt,
-      signal,
-    });
-    await notifyUploaded(init.mediaId, request);
-    const ready = await pollUntilReady(init.mediaId, {
-      ...request,
-      timeoutMs: 5 * 60_000,
-    });
-    videoMediaId = ready.mediaId;
+    const upload = await uploadVideoSession(draft, exportPath, input);
+    videoMediaId = upload.mediaId;
   } catch (error) {
     throw mapPublishError(error, "video");
   }
 
-  const parsed = parseCreateVideoPostInput({
-    body: draft.caption,
-    videoMediaId,
-    coverMediaId,
-    durationMs,
-    width: EXPORT_WIDTH,
-    height: EXPORT_HEIGHT,
-    hasAudio,
-  });
-  if (!parsed) {
-    throw new PublishError("INVALID_METADATA", {
-      retryable: false,
-      stage: "post",
-    });
-  }
+  const createRequest: CreateContentPostRequest = {
+    ownerType: "USER",
+    ownerId: draft.userId,
+    visibilityScope: "PUBLIC",
+    visibilityRefId: null,
+    content: draft.caption.trim() || null,
+    mediaIds: [videoMediaId],
+    ...(coverMediaId ? { coverMediaId } : {}),
+    clientRequestId: draft.clientPostId,
+    poll: null,
+    publishImmediately: true,
+  };
 
-  // PARSE gets one retry (spec §11.5); the same Idempotency-Key prevents a
-  // duplicate when the first attempt actually reached the server.
-  let lastError: PublishError | null = null;
+  // A null `postId` means the server response failed local validation; retry
+  // once with the same `clientRequestId` so a replay returns the same post.
+  let postId: string | null = null;
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
-      const post = await createVideoPostRemote(parsed, {
-        idempotencyKey: draft.clientPostId,
+      input.onProgress?.({ stage: "post", percent: 99 });
+      postId = await createContentPostRemote(createRequest, {
         ...request,
         timeoutMs: 30_000,
       });
-      if (post) return post;
-      lastError = new PublishError("PARSE", { retryable: true, stage: "post" });
+      if (postId) break;
     } catch (error) {
-      const mapped = mapPublishError(error, "post");
-      throw mapped;
+      throw mapPublishError(error, "post");
     }
   }
-  throw lastError ?? new PublishError("FAILED", { stage: "post" });
+  if (!postId) {
+    throw new PublishError("PARSE", { retryable: true, stage: "post" });
+  }
+
+  try {
+    const post = await fetchPost(postId, { fetchImpl });
+    input.onProgress?.({ stage: "post", percent: 100 });
+    return { postId, post };
+  } catch {
+    // The post exists; the screen shows up after the next feed refresh.
+    logger.warn("[video] post hydrate failed", { postId });
+    input.onProgress?.({ stage: "post", percent: 100 });
+    return { postId, post: null };
+  }
 }

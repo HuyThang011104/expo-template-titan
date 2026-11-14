@@ -47,6 +47,7 @@ const mockExporterState = {
 
 const mockPublishState = {
   status: "idle" as UsePublishVideoResult["status"],
+  progress: 0 as UsePublishVideoResult["progress"],
   error: null as UsePublishVideoResult["error"],
   publish: jest.fn(),
   reset: jest.fn(),
@@ -97,8 +98,9 @@ jest.mock("../../hooks/use-export", () => ({
 jest.mock("../../hooks/use-publish-video", () => ({
   usePublishVideo: () => ({
     status: mockPublishState.status,
+    progress: mockPublishState.progress,
     error: mockPublishState.error,
-    busy: mockPublishState.status === "uploading",
+    busy: mockPublishState.status !== "idle" && mockPublishState.status !== "succeeded" && mockPublishState.status !== "failed",
     publish: mockPublishState.publish,
     reset: mockPublishState.reset,
   }),
@@ -147,6 +149,7 @@ function reset(): void {
   mockExporterState.start.mockReset();
   mockExporterState.cancel.mockReset();
   mockPublishState.status = "idle";
+  mockPublishState.progress = 0;
   mockPublishState.error = null;
   mockPublishState.publish.mockReset();
 }
@@ -156,6 +159,7 @@ const baseProps = {
   userId: USER_ID,
   update: jest.fn(),
   saveExport: jest.fn(async () => null),
+  saveUpload: jest.fn(async () => null),
   flush: jest.fn(async () => {}),
   onBack: jest.fn(),
   onClose: jest.fn(),

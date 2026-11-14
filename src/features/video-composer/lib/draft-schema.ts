@@ -144,6 +144,13 @@ const videoExportSchema = z.object({
   errorCode: z.string().nullable(),
 });
 
+const videoUploadSchema = z.object({
+  mediaId: z.string().min(1),
+  uploadUrl: z.string().min(1),
+  expiresAt: isoDateSchema,
+  status: z.enum(["initialized", "uploaded", "processing", "ready"]),
+});
+
 export const videoDraftSchema = z.object({
   schemaVersion: z.literal(VIDEO_DRAFT_SCHEMA_VERSION),
   id: uuidSchema,
@@ -168,6 +175,9 @@ export const videoDraftSchema = z.object({
   }),
   caption: z.string().max(VIDEO_LIMITS.maxCaptionLength),
   export: videoExportSchema.nullable(),
+  // Defaults keep drafts written before P2 readable (same schemaVersion).
+  coverMediaId: z.string().min(1).nullable().default(null),
+  upload: videoUploadSchema.nullable().default(null),
 });
 
 export const videoDraftIndexSchema = z
@@ -210,6 +220,8 @@ export function createVideoDraft(input: CreateVideoDraftInput): VideoDraft {
     audio: { originalVolume: 1, music: null, voice: null },
     caption: "",
     export: null,
+    coverMediaId: null,
+    upload: null,
   };
   return validateVideoDraft(draft);
 }

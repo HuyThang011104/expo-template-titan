@@ -28,7 +28,12 @@ import {
   asVideoComposerError,
   type VideoComposerError,
 } from "../lib/errors";
-import type { VideoDraft, VideoDraftExport, VideoDraftLastStep } from "../types";
+import type {
+  VideoDraft,
+  VideoDraftExport,
+  VideoDraftLastStep,
+  VideoDraftUploadPatch,
+} from "../types";
 
 const SAVE_DEBOUNCE_MS = 400;
 
@@ -99,6 +104,8 @@ export type UseVideoDraftResult = {
   update: (updater: (draft: VideoDraft) => VideoDraft) => void;
   changeStep: (step: VideoDraftLastStep) => void;
   saveExport: (nextExport: VideoDraftExport | null) => Promise<VideoDraft | null>;
+  /** Persist an upload checkpoint without touching `updatedAt` or staleness. */
+  saveUpload: (patch: VideoDraftUploadPatch) => Promise<VideoDraft | null>;
   flush: () => Promise<void>;
   discard: () => Promise<void>;
   clearSaveError: () => void;
@@ -301,6 +308,27 @@ export function useVideoDraft({
     [storeRef, userId],
   );
 
+  const saveUpload = useCallback(
+    async (patch: VideoDraftUploadPatch): Promise<VideoDraft | null> => {
+      const current = draftRef.current;
+      if (!current) return null;
+      try {
+        // Persist RAM first so the store merge cannot drop unflushed edits.
+        await flush();
+        const saved = await storeRef.saveUpload(userId, current.id, patch);
+        draftRef.current = saved;
+        setDraftState(saved);
+        setSaveError(null);
+        return saved;
+      } catch (saveFailure) {
+        const typed = asVideoComposerError(saveFailure, "DRAFT_SAVE_FAILED");
+        if (mountedRef.current) setSaveError(typed);
+        throw typed;
+      }
+    },
+    [flush, storeRef, userId],
+  );
+
   const discard = useCallback(async (): Promise<void> => {
     if (timerRef.current) {
       clearTimeout(timerRef.current);
@@ -351,6 +379,7 @@ export function useVideoDraft({
     update,
     changeStep,
     saveExport,
+    saveUpload,
     flush,
     discard,
     clearSaveError,

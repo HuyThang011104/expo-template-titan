@@ -9,7 +9,7 @@ import { createMockFetch } from "../../../shared/api/mock-handlers";
 import { createQueryClient } from "../../../shared/query/query-client";
 import { queryKeys } from "../../../shared/query/query-keys";
 import { mockPost1 } from "../__fixtures__";
-import { createPostRemote } from "../api";
+import { createContentPostRemote, createPostRemote, fetchPost } from "../api";
 import { addCreatedPost, getPostData } from "../cache";
 import type { Post } from "../model";
 import { parseCreatePostInput } from "../schema";
@@ -74,6 +74,78 @@ describe("createPostRemote (mock)", () => {
     await expect(
       createPostRemote("", [], { fetchImpl: createMockFetch({ delayMs: 0 }) }),
     ).rejects.toThrow();
+  });
+});
+
+describe("createContentPostRemote (P2 contract)", () => {
+  it("sends the new body and hydrates {postId}", async () => {
+    const calls: { url: string; body: unknown }[] = [];
+    const fetchImpl = (async (input: unknown, init?: { body?: unknown }) => {
+      const url = String(input);
+      const body =
+        typeof init?.body === "string" ? (JSON.parse(init.body) as unknown) : init?.body;
+      calls.push({ url, body });
+      if (url.endsWith("/api/content/posts")) {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            statusCode: 201,
+            path: "/api/content/posts",
+            timestamp: "2026-11-09T10:00:00.000Z",
+            data: { postId: "p-9" },
+          }),
+          { status: 201, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          success: true,
+          statusCode: 200,
+          path: "/api/content/posts/p-9",
+          timestamp: "2026-11-09T10:00:00.000Z",
+          data: {
+            id: "p-9",
+            actorId: "u-1",
+            content: "Hello",
+            media: [],
+            reactionCount: 0,
+            visibilityScope: "PUBLIC",
+            createdAt: "2026-11-09T10:00:00.000Z",
+          },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }) as typeof fetch;
+
+    const postId = await createContentPostRemote(
+      {
+        ownerType: "USER",
+        ownerId: "u-1",
+        visibilityScope: "PUBLIC",
+        visibilityRefId: null,
+        content: "Hello",
+        mediaIds: ["med_video"],
+        clientRequestId: "batch-1",
+        poll: null,
+        publishImmediately: true,
+      },
+      { fetchImpl },
+    );
+    expect(postId).toBe("p-9");
+    expect(calls[0]?.body).toEqual({
+      ownerType: "USER",
+      ownerId: "u-1",
+      visibilityScope: "PUBLIC",
+      visibilityRefId: null,
+      content: "Hello",
+      mediaIds: ["med_video"],
+      clientRequestId: "batch-1",
+      poll: null,
+      publishImmediately: true,
+    });
+
+    const post = await fetchPost(postId ?? "", { fetchImpl });
+    expect(post?.body).toBe("Hello");
   });
 });
 

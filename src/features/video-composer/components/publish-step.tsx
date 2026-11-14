@@ -39,13 +39,21 @@ import type { VideoComposerError } from "../lib/errors";
 import { formatClock } from "../lib/format";
 import { buildUserKey, draftPaths } from "../lib/paths";
 import { trimDurationMs } from "../lib/trim";
-import type { VideoDraft, VideoDraftAudio, VideoDraftExport } from "../types";
+import type {
+  VideoDraft,
+  VideoDraftAudio,
+  VideoDraftExport,
+  VideoDraftUploadPatch,
+} from "../types";
 
 export type PublishStepProps = {
   draft: VideoDraft;
   userId: string;
   update: (updater: (draft: VideoDraft) => VideoDraft) => void;
   saveExport: (next: VideoDraftExport | null) => Promise<VideoDraft | null>;
+  saveUpload: (
+    patch: VideoDraftUploadPatch,
+  ) => Promise<VideoDraft | null>;
   flush: () => Promise<void>;
   onBack: () => void;
   onClose: () => void;
@@ -73,17 +81,32 @@ function audioSummary(audio: VideoDraftAudio): string {
   return parts.join(" + ");
 }
 
+function retryAfterSecondsOf(
+  error: PublishError | VideoComposerError | null,
+): number | null {
+  if (!error) return null;
+  const candidate = (error as { retryAfterSeconds?: unknown }).retryAfterSeconds;
+  return typeof candidate === "number" && Number.isFinite(candidate) && candidate > 0
+    ? Math.ceil(candidate)
+    : null;
+}
+
 function publishErrorMessage(
   error: PublishError | VideoComposerError | null,
 ): string | null {
   if (!error) return null;
   const publishKey = `videoPublish.errors.${error.code}`;
   const publishText = t(publishKey);
-  if (publishText !== publishKey) return publishText;
-  const exportKey = `videoExport.errors.${error.code}`;
-  const exportText = t(exportKey);
-  if (exportText !== exportKey) return exportText;
-  return error.message;
+  const base =
+    publishText !== publishKey
+      ? publishText
+      : (() => {
+          const exportKey = `videoExport.errors.${error.code}`;
+          const exportText = t(exportKey);
+          return exportText !== exportKey ? exportText : error.message;
+        })();
+  const retryAfterSeconds = retryAfterSecondsOf(error);
+  return retryAfterSeconds === null ? base : `${base} (${retryAfterSeconds}s)`;
 }
 
 function isStale(draft: VideoDraft): boolean {
@@ -107,6 +130,7 @@ export function PublishStep({
   userId,
   update,
   saveExport,
+  saveUpload,
   flush,
   onBack,
   onClose,
@@ -133,6 +157,7 @@ export function PublishStep({
   const publisher = usePublishVideo({
     draft,
     fetchImpl,
+    checkpoint: (patch) => saveUpload(patch),
     onSuccess: () => {
       setPosted(true);
       onPosted();
@@ -183,13 +208,18 @@ export function PublishStep({
 
   const durationMs = trimDurationMs(draft.trim);
   const exporting = exporter.status === "exporting";
-  const uploading = publisher.status === "uploading";
-  const busy = exporting || uploading;
+  const publishing = publisher.busy;
+  const busy = exporting || publishing;
   const stale = isStale(draft);
   const hasReadyExport = draft.export?.status === "ready" && !stale;
+  // A checkpointed session can finish without the exported file (it only
+  // needs bytes for a fresh or expired `initialized` session).
+  const needsExportFile = !draft.upload || draft.upload.status === "initialized";
   const error = publisher.error ?? exporter.error;
   const errorMessage = publishErrorMessage(error);
-  const progressPercent = Math.round(exporter.progress * 100);
+  const progressPercent = publishing
+    ? Math.round(publisher.progress)
+    : Math.round(exporter.progress * 100);
   const coverReady =
     (draft.export !== null && !stale) || exporter.status === "ready";
 
@@ -198,7 +228,7 @@ export function PublishStep({
 
     let exportPath =
       hasReadyExport && draft.export ? draft.export.path : null;
-    if (!exportPath) {
+    if (!exportPath && needsExportFile) {
       const finished = await exporter.start();
       if (!finished) return;
       exportPath = finished.path;
@@ -206,10 +236,10 @@ export function PublishStep({
 
     // Persist the latest caption before the upload starts (auto-save flush).
     await flush();
-    await publisher.publish(exportPath, paths.cover);
+    await publisher.publish(exportPath ?? paths.exportFile, paths.cover);
   }
 
-  const postLabel = uploading
+  const postLabel = publishing
     ? t("videoPublish.posting")
     : exporting
       ? t("videoPublish.exporting")
@@ -234,7 +264,7 @@ export function PublishStep({
               void handlePost();
             }}
             disabled={offline || busy || posted}
-            loading={uploading || exporting}
+            loading={publishing || exporting}
             testID="video-publish-button"
           />
         </View>
@@ -335,11 +365,17 @@ export function PublishStep({
           >
             {exporting
               ? t("videoPublish.exportingBody")
-              : uploading
-                ? t("videoPublish.uploadingBody")
-                : hasReadyExport
-                  ? t("videoPublish.readyBody")
-                  : t("videoPublish.notExportedBody")}
+              : publisher.status === "preparing"
+                ? t("videoPublish.preparingBody")
+                : publisher.status === "uploading"
+                  ? t("videoPublish.uploadingBody")
+                  : publisher.status === "processing"
+                    ? t("videoPublish.processingBody")
+                    : publisher.status === "posting"
+                      ? t("videoPublish.postingBody")
+                      : hasReadyExport || draft.upload?.status === "ready"
+                        ? t("videoPublish.readyBody")
+                        : t("videoPublish.notExportedBody")}
           </Text>
 
           {offline ? (

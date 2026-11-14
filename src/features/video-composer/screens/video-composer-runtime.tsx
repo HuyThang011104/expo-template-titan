@@ -125,6 +125,7 @@ function VideoComposerRuntimeInner({
     update,
     changeStep,
     saveExport,
+    saveUpload,
     flush,
     discard,
   } = useVideoDraft({
@@ -438,6 +439,7 @@ function VideoComposerRuntimeInner({
           userId={userId}
           update={handleDraftUpdate}
           saveExport={saveExport}
+          saveUpload={saveUpload}
           flush={flush}
           onBack={() => changeStep("edit")}
           onClose={handleClose}

@@ -188,6 +188,8 @@ function createDraft(overrides: Partial<VideoDraft> = {}): VideoDraft {
     audio: { originalVolume: 1, music: null, voice: null },
     caption: "",
     export: null,
+    coverMediaId: null,
+    upload: null,
     ...overrides,
   };
 }

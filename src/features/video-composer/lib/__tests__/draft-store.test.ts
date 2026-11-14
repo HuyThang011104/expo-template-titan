@@ -198,6 +198,31 @@ describe("video draft store", () => {
     expect(entry.exportStatus).toBe("ready");
   });
 
+  it("stores upload checkpoints without marking the draft stale", async () => {
+    const { store } = setup();
+    const draft = await store.createDraft({
+      userId: USER_ID,
+      source: SOURCE,
+      trim: TRIM,
+    });
+
+    const saved = await store.saveUpload(USER_ID, draft.id, {
+      coverMediaId: "med_cover",
+      upload: {
+        mediaId: "med_video",
+        uploadUrl: "https://upload.example/video",
+        expiresAt: "2026-11-08T10:05:00.000Z",
+        status: "ready",
+      },
+    });
+
+    expect(saved.updatedAt).toBe(draft.updatedAt);
+    expect(saved).toMatchObject({
+      coverMediaId: "med_cover",
+      upload: { mediaId: "med_video", status: "ready" },
+    });
+  });
+
   it("marks an export stale after a later draft edit", async () => {
     const { store } = setup();
     const draft = await store.createDraft({

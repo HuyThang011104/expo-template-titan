@@ -224,6 +224,8 @@ const DRAFT: VideoDraft = {
   audio: { originalVolume: 1, music: null, voice: null },
   caption: "",
   export: null,
+  coverMediaId: null,
+  upload: null,
 };
 
 function wrapper({ children }: { children: ReactNode }) {
