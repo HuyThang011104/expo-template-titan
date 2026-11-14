@@ -36,6 +36,7 @@ jest.mock("@/entities/post", () => ({
   createContentPostRemote: (...args: unknown[]) =>
     mockCreateContentPostRemote(...args),
   fetchPost: (...args: unknown[]) => mockFetchPost(...args),
+  parseCreateContentPostRequest: (input: unknown) => input,
 }));
 
 jest.mock("@/shared/media", () => ({
@@ -109,6 +110,7 @@ function draft(overrides: Partial<VideoDraft> = {}): VideoDraft {
       now: new Date("2026-11-09T09:00:00.000Z"),
     }),
     caption: "Hello",
+    cover: { timeMs: 0, custom: true },
     ...overrides,
   };
 }
@@ -258,6 +260,22 @@ describe("publishVideoDraft", () => {
 
   it("skips the cover pipeline when no cover path is provided", async () => {
     const result = await publish({ coverPath: undefined });
+
+    expect(result.postId).toBe("post_789");
+    expect(mockPresignImage).not.toHaveBeenCalled();
+    expect(mockPutImage).not.toHaveBeenCalled();
+    expect(mockConfirmImage).not.toHaveBeenCalled();
+
+    const [createRequest] = mockCreateContentPostRemote.mock.calls[0] as [
+      Record<string, unknown>,
+    ];
+    expect(createRequest).not.toHaveProperty("coverMediaId");
+  });
+
+  it("uses the system frame by default and never uploads a cover", async () => {
+    const result = await publish({
+      draft: draft({ cover: { timeMs: 0, custom: false }, coverMediaId: null }),
+    });
 
     expect(result.postId).toBe("post_789");
     expect(mockPresignImage).not.toHaveBeenCalled();

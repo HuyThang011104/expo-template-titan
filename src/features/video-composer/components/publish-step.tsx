@@ -63,6 +63,7 @@ export type PublishStepProps = {
   onPublishFailed?: () => void;
   /** Shown when an edit after a failed publish may create a duplicate. */
   duplicateWarning?: boolean;
+  onUseSystemCover: () => void;
   fetchImpl?: typeof fetch;
 };
 
@@ -138,6 +139,7 @@ export function PublishStep({
   onPosted,
   onPublishFailed,
   duplicateWarning = false,
+  onUseSystemCover,
   fetchImpl,
 }: PublishStepProps) {
   const theme = useTheme();
@@ -234,9 +236,17 @@ export function PublishStep({
       exportPath = finished.path;
     }
 
+    // System frame never uploads or sends a cover; clear any stale upload.
+    if (!draft.cover.custom && draft.coverMediaId) {
+      update((current) => ({ ...current, coverMediaId: null }));
+    }
+
     // Persist the latest caption before the upload starts (auto-save flush).
     await flush();
-    await publisher.publish(exportPath ?? paths.exportFile, paths.cover);
+    await publisher.publish(
+      exportPath ?? paths.exportFile,
+      draft.cover.custom ? paths.cover : undefined,
+    );
   }
 
   const postLabel = publishing
@@ -279,7 +289,7 @@ export function PublishStep({
               },
             ]}
           >
-            {coverReady ? (
+            {draft.cover.custom && coverReady ? (
               <Image
                 source={{ uri: paths.cover }}
                 style={styles.coverImage}
@@ -289,7 +299,9 @@ export function PublishStep({
             ) : (
               <View style={styles.coverPlaceholder}>
                 <Text variant="caption" color="textTertiary">
-                  {t("videoPublish.coverPending")}
+                  {draft.cover.custom
+                    ? t("videoPublish.coverPending")
+                    : t("videoPublish.coverSystem")}
                 </Text>
               </View>
             )}
@@ -311,11 +323,24 @@ export function PublishStep({
           <View style={styles.summary}>
             <SummaryRow
               label={t("videoPublish.cover")}
-              value={t("videoPublish.changeCover")}
+              value={
+                draft.cover.custom
+                  ? t("videoPublish.coverCustom")
+                  : t("videoPublish.coverSystem")
+              }
               onPress={onChangeCover}
               disabled={busy}
               testID="video-cover-change"
             />
+            {draft.cover.custom && !busy ? (
+              <Button
+                title={t("videoPublish.useSystemCover")}
+                variant="ghost"
+                size="sm"
+                onPress={onUseSystemCover}
+                testID="video-cover-system"
+              />
+            ) : null}
             <SummaryRow
               label={t("videoPublish.duration")}
               value={formatClock(durationMs)}

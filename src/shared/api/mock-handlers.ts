@@ -2196,6 +2196,7 @@ function mockCreatePostResponse(
   let mediaIds: unknown = [];
   let coverId: string | null = null;
   let clientRequestId: string | null = null;
+  let ownerType: unknown = null;
   try {
     const parsed: unknown = bodyText ? (JSON.parse(bodyText) as unknown) : null;
     if (parsed !== null && typeof parsed === "object") {
@@ -2206,7 +2207,9 @@ function mockCreatePostResponse(
         video?: unknown;
         coverMediaId?: unknown;
         clientRequestId?: unknown;
+        ownerType?: unknown;
       };
+      ownerType = candidate.ownerType ?? null;
       if (typeof candidate.content === "string") body = candidate.content.trim();
       else if (typeof candidate.body === "string") body = candidate.body.trim();
       mediaIds = candidate.mediaIds;
@@ -2242,6 +2245,17 @@ function mockCreatePostResponse(
     (body.length === 0 && mediaIds.length === 0)
   ) {
     return jsonResponse({ message: "[mock] Invalid create-post input" }, 400);
+  }
+
+  // P4: user covers are v1 USER-only, exactly one media, and a confirmed image.
+  if (coverId) {
+    if (ownerType !== "USER" || mediaIds.length !== 1) {
+      return jsonResponse({ message: "[mock] Invalid coverMediaId scope" }, 400);
+    }
+    const coverAsset = mockMediaStore.get(coverId);
+    if (!coverAsset || coverAsset.type !== "IMAGE" || coverAsset.status !== "READY") {
+      return jsonResponse({ message: "[mock] Invalid coverMediaId" }, 400);
+    }
   }
 
   const coverAsset = coverId ? mockMediaStore.get(coverId) : undefined;

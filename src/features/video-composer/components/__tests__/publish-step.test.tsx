@@ -160,6 +160,7 @@ const baseProps = {
   update: jest.fn(),
   saveExport: jest.fn(async () => null),
   saveUpload: jest.fn(async () => null),
+  onUseSystemCover: jest.fn(),
   flush: jest.fn(async () => {}),
   onBack: jest.fn(),
   onClose: jest.fn(),
@@ -195,8 +196,47 @@ describe("PublishStep", () => {
     expect(mockExporterState.start).not.toHaveBeenCalled();
     expect(mockPublishState.publish).toHaveBeenCalledWith(
       paths.exportFile,
+      undefined,
+    );
+  });
+
+  it("uploads the custom cover only when one is selected", async () => {
+    const onPosted = jest.fn();
+    const custom = {
+      ...readyDraft(),
+      cover: { timeMs: 0, custom: true },
+    };
+    await render(
+      <PublishStep {...baseProps} draft={custom} onPosted={onPosted} />,
+      { wrapper },
+    );
+
+    await userEvent.press(screen.getByTestId("video-publish-button"));
+
+    expect(mockPublishState.publish).toHaveBeenCalledWith(
+      paths.exportFile,
       paths.cover,
     );
+    expect(screen.getByTestId("video-cover-system")).toBeTruthy();
+  });
+
+  it("returns to the system frame from the publish screen", async () => {
+    const onUseSystemCover = jest.fn();
+    const custom = {
+      ...readyDraft(),
+      cover: { timeMs: 0, custom: true },
+    };
+    await render(
+      <PublishStep
+        {...baseProps}
+        draft={custom}
+        onUseSystemCover={onUseSystemCover}
+      />,
+      { wrapper },
+    );
+
+    await userEvent.press(screen.getByTestId("video-cover-system"));
+    expect(onUseSystemCover).toHaveBeenCalledTimes(1);
   });
 
   it("exports first when there is no usable export", async () => {
@@ -214,7 +254,7 @@ describe("PublishStep", () => {
     expect(mockExporterState.start).toHaveBeenCalledTimes(1);
     expect(mockPublishState.publish).toHaveBeenCalledWith(
       paths.exportFile,
-      paths.cover,
+      undefined,
     );
   });
 

@@ -395,11 +395,23 @@ function VideoComposerRuntimeInner({
             source={draft.source}
             trim={draft.trim}
             coverTimeMs={draft.cover.timeMs}
+            coverCustom={draft.cover.custom}
             onTrimChange={(trim) => {
               handleDraftUpdate((current) => ({ ...current, trim }));
             }}
             onCoverChange={(timeMs) => {
-              handleDraftUpdate((current) => ({ ...current, cover: { timeMs } }));
+              handleDraftUpdate((current) => ({
+                ...current,
+                cover: { timeMs, custom: true },
+                coverMediaId: null,
+              }));
+            }}
+            onCoverCustomChange={(custom) => {
+              handleDraftUpdate((current) => ({
+                ...current,
+                cover: { ...current.cover, custom },
+                ...(custom ? {} : { coverMediaId: null }),
+              }));
             }}
             onNext={() => {
               trackEvent(ANALYTICS_EVENTS.videoTrimCommitted, {
@@ -444,6 +456,13 @@ function VideoComposerRuntimeInner({
           onBack={() => changeStep("edit")}
           onClose={handleClose}
           onChangeCover={() => changeStep("trim")}
+          onUseSystemCover={() => {
+            handleDraftUpdate((current) => ({
+              ...current,
+              cover: { ...current.cover, custom: false },
+              coverMediaId: null,
+            }));
+          }}
           onPosted={() => {
             void handlePosted();
           }}

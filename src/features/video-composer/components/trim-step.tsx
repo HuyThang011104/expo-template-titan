@@ -38,8 +38,11 @@ export type TrimStepProps = {
   source: VideoDraftSource;
   trim: VideoDraftTrim;
   coverTimeMs: number;
+  /** `true` once the user picks a frame; default is the system frame. */
+  coverCustom: boolean;
   onTrimChange: (trim: VideoDraftTrim) => void;
   onCoverChange: (timeMs: number) => void;
+  onCoverCustomChange: (custom: boolean) => void;
   onNext: () => void;
   onBack: () => void;
   busy?: boolean;
@@ -53,8 +56,10 @@ export function TrimStep({
   source,
   trim,
   coverTimeMs,
+  coverCustom,
   onTrimChange,
   onCoverChange,
+  onCoverCustomChange,
   onNext,
   onBack,
   busy = false,
@@ -299,7 +304,7 @@ export function TrimStep({
 
       <View style={styles.infoRow}>
         <Button
-          title={t("videoTrim.cover")}
+          title={coverCustom ? t("videoTrim.coverCustom") : t("videoTrim.cover")}
           icon="image"
           variant="secondary"
           size="sm"
@@ -331,6 +336,17 @@ export function TrimStep({
         title={t("videoTrim.coverTitle")}
         testID="video-cover-sheet"
       >
+        <Button
+          title={t("videoTrim.useSystemCover")}
+          variant="ghost"
+          size="sm"
+          disabled={!coverCustom}
+          onPress={() => {
+            onCoverCustomChange(false);
+            setCoverVisible(false);
+          }}
+          testID="video-cover-system"
+        />
         {coverLoading ? (
           <View style={styles.coverLoading}>
             <Spinner />

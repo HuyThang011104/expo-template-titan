@@ -335,7 +335,18 @@ export function createVideoDraftStore(
     async saveExport(userId, draftId, nextExport) {
       assertDraftId(draftId);
       const draft = await loadDraft(userId, draftId);
-      const validated = validateVideoDraft({ ...draft, export: nextExport });
+      // A fresh export regenerates the cover file, so a previously uploaded
+      // cover no longer matches; force the next publish to re-upload it.
+      const exportChanged =
+        nextExport !== null &&
+        (draft.export === null ||
+          draft.export.createdAt !== nextExport.createdAt ||
+          draft.export.path !== nextExport.path);
+      const validated = validateVideoDraft({
+        ...draft,
+        export: nextExport,
+        ...(exportChanged && draft.coverMediaId !== null ? { coverMediaId: null } : {}),
+      });
       const paths = pathsFor(userId, draftId);
       await fs.ensureDirectory(paths.directory);
       await writeDraftJson(validated, paths);

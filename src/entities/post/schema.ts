@@ -266,6 +266,36 @@ export function parseCreatePostInput(data: unknown): CreatePostInput | null {
   return null;
 }
 
+/**
+ * Backend video create-post contract (P4): exactly one media, optional user
+ * cover. Strict so forbidden fields (`schoolId`, `body`, `video`, …) fail
+ * locally instead of reaching the server.
+ */
+export const createContentPostRequestSchema = z
+  .object({
+    ownerType: z.literal("USER"),
+    ownerId: z.string().min(1),
+    visibilityScope: z.literal("PUBLIC"),
+    visibilityRefId: z.null(),
+    content: z.string().trim().max(280).nullable(),
+    mediaIds: z.array(z.string().min(1)).min(1).max(1),
+    coverMediaId: z.string().min(1).optional(),
+    clientRequestId: z.string().min(1),
+    poll: z.null(),
+    publishImmediately: z.literal(true),
+  })
+  .strict();
+
+export type CreateContentPostRequest = z.infer<typeof createContentPostRequestSchema>;
+
+/** Parse create-post request → validated request or `null` (no throw). */
+export function parseCreateContentPostRequest(data: unknown): CreateContentPostRequest | null {
+  const result = createContentPostRequestSchema.safeParse(data);
+  if (result.success) return result.data;
+  logger.warn("[entity] schema parse failed", { entity: "content-post-create-input" });
+  return null;
+}
+
 export const updatePostInputSchema = z.object({
   body: z.string().trim().min(1).max(280),
 });

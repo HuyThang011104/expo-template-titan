@@ -10,7 +10,7 @@ import { client, endpoints, unwrapData } from "@/shared/api";
 import { logger } from "@/shared/observability/logger";
 
 import type { Post } from "./model";
-import { parsePost } from "./schema";
+import { parsePost, type CreateContentPostRequest } from "./schema";
 
 export type FetchOptions = {
   fetchImpl?: typeof fetch;
@@ -81,24 +81,11 @@ export async function createPostRemote(
 }
 
 /**
- * POST `/api/content/posts` with the backend create contract (P2 publish).
+ * POST `/api/content/posts` with the backend create contract (P2 publish,
+ * P4 cover-optional validation).
  * Returns `{ postId }` only; the caller hydrates with `fetchPost` and treats
  * a failed hydrate as a published post with a delayed feed update.
  */
-export type CreateContentPostRequest = {
-  ownerType: "USER";
-  ownerId: string;
-  visibilityScope: "PUBLIC";
-  visibilityRefId: null;
-  content: string | null;
-  mediaIds: string[];
-  coverMediaId?: string;
-  /** Same key for every retry of the same draft (`draft.clientPostId`). */
-  clientRequestId: string;
-  poll: null;
-  publishImmediately: true;
-};
-
 export async function createContentPostRemote(
   request: CreateContentPostRequest,
   opts: CreatePostIdOptions = {},

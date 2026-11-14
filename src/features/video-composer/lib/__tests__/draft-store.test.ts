@@ -223,6 +223,29 @@ describe("video draft store", () => {
     });
   });
 
+  it("clears an uploaded cover when a new export replaces the cover file", async () => {
+    const { store } = setup();
+    const draft = await store.createDraft({
+      userId: USER_ID,
+      source: SOURCE,
+      trim: TRIM,
+    });
+    await store.saveUpload(USER_ID, draft.id, { coverMediaId: "med_cover" });
+
+    const saved = await store.saveExport(USER_ID, draft.id, {
+      status: "ready",
+      path: store.paths(USER_ID, draft.id).exportFile,
+      width: 1080,
+      height: 1920,
+      durationMs: 10_000,
+      fileSize: 4_000_000,
+      createdAt: "2026-11-08T10:05:00.000Z",
+      errorCode: null,
+    });
+
+    expect(saved.coverMediaId).toBeNull();
+  });
+
   it("marks an export stale after a later draft edit", async () => {
     const { store } = setup();
     const draft = await store.createDraft({

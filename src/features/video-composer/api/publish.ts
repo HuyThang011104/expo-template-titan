@@ -13,6 +13,7 @@
 import {
   createContentPostRemote,
   fetchPost,
+  parseCreateContentPostRequest,
   type CreateContentPostRequest,
   type Post,
 } from "@/entities/post";
@@ -339,8 +340,10 @@ async function uploadCover(
     "fetchImpl" | "signal" | "onProgress" | "onCheckpoint"
   >,
 ): Promise<string | null> {
-  if (draft.coverMediaId) return draft.coverMediaId;
-  if (!coverPath) return null;
+  // System frame (custom cover off) never uploads or reuses a cover.
+  const reuseCover = draft.cover.custom ? draft.coverMediaId : null;
+  if (reuseCover) return reuseCover;
+  if (!coverPath || !draft.cover.custom) return null;
 
   const { fetchImpl, signal, onProgress, onCheckpoint } = input;
   const request = { fetchImpl, signal };
@@ -394,7 +397,7 @@ export async function publishVideoDraft(
     throw mapPublishError(error, "video");
   }
 
-  const createRequest: CreateContentPostRequest = {
+  const parsed = parseCreateContentPostRequest({
     ownerType: "USER",
     ownerId: draft.userId,
     visibilityScope: "PUBLIC",
@@ -405,7 +408,14 @@ export async function publishVideoDraft(
     clientRequestId: draft.clientPostId,
     poll: null,
     publishImmediately: true,
-  };
+  });
+  if (!parsed) {
+    throw new PublishError("INVALID_METADATA", {
+      retryable: false,
+      stage: "post",
+    });
+  }
+  const createRequest: CreateContentPostRequest = parsed;
 
   // A null `postId` means the server response failed local validation; retry
   // once with the same `clientRequestId` so a replay returns the same post.

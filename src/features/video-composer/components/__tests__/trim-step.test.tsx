@@ -101,8 +101,10 @@ function props(overrides: Partial<TrimStepProps> = {}): TrimStepProps {
     source: SOURCE,
     trim: { startMs: 0, endMs: 37_000 },
     coverTimeMs: 0,
+    coverCustom: false,
     onTrimChange: jest.fn(),
     onCoverChange: jest.fn(),
+    onCoverCustomChange: jest.fn(),
     onNext: jest.fn(),
     onBack: jest.fn(),
     ...overrides,
@@ -162,6 +164,21 @@ describe("TrimStep", () => {
     await user.press(frame);
 
     expect(onCoverChange).toHaveBeenCalledWith(500);
+  });
+
+  it("returns to the system frame without picking a cover", async () => {
+    const onCoverCustomChange = jest.fn();
+    await render(
+      <TrimStep {...props({ coverCustom: true, onCoverCustomChange })} />,
+      { wrapper },
+    );
+
+    const user = userEvent.setup();
+    await user.press(screen.getByTestId("video-cover-button"));
+    expect(await screen.findByTestId("video-cover-sheet")).toBeTruthy();
+    await user.press(screen.getByTestId("video-cover-system"));
+
+    expect(onCoverCustomChange).toHaveBeenCalledWith(false);
   });
 
   it("keeps trimming usable when thumbnails fail", async () => {

@@ -161,7 +161,11 @@ export const videoDraftSchema = z.object({
   lastStep: z.enum(["trim", "edit", "publish"]),
   source: sourceSchema,
   trim: trimSchema,
-  cover: z.object({ timeMs: z.number().nonnegative() }),
+  cover: z.object({
+    timeMs: z.number().nonnegative(),
+    // Drafts written before P4 omit this; default keeps them on system frame.
+    custom: z.boolean().default(false),
+  }),
   fit: z.enum(["cover", "contain"]),
   overlays: z.object({
     text: z.array(textOverlaySchema).max(VIDEO_LIMITS.maxTextLayers),
@@ -214,7 +218,7 @@ export function createVideoDraft(input: CreateVideoDraftInput): VideoDraft {
     lastStep: "trim",
     source: input.source,
     trim: input.trim,
-    cover: { timeMs: 0 },
+    cover: { timeMs: 0, custom: false },
     fit: "cover",
     overlays: { text: [], stickers: [], drawing: null },
     audio: { originalVolume: 1, music: null, voice: null },

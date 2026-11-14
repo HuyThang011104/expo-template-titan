@@ -182,7 +182,7 @@ function createDraft(overrides: Partial<VideoDraft> = {}): VideoDraft {
       hasAudio: true,
     },
     trim: { startMs: 0, endMs: 30_000 },
-    cover: { timeMs: 0 },
+    cover: { timeMs: 0, custom: false },
     fit: "cover",
     overlays: { text: [], stickers: [], drawing: null },
     audio: { originalVolume: 1, music: null, voice: null },

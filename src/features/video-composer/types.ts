@@ -40,6 +40,8 @@ export type VideoDraftTrim = {
 
 export type VideoDraftCover = {
   timeMs: number;
+  /** User picked this frame; `false` means the Stream thumbnail (system frame). */
+  custom: boolean;
 };
 
 export type VideoFit = "cover" | "contain";

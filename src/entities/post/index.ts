@@ -28,17 +28,18 @@ export {
   fetchUserPostsRemote,
   likePostRemote,
   updatePostRemote,
-  type CreateContentPostRequest,
   type CreatePostIdOptions,
   type FetchOptions as PostFetchOptions,
   type UserPostsPage as UserPostsRemotePage,
 } from "./api";
 // Parses wire posts + composer/edit input + rich text; raw zod schemas stay private.
 export {
+  parseCreateContentPostRequest,
   parseCreatePostInput,
   parsePost,
   parsePostAuthor,
   parseUpdatePostInput,
+  type CreateContentPostRequest,
   type CreatePostInput,
   type UpdatePostInput,
 } from "./schema";

@@ -12,7 +12,7 @@ import { mockPost1 } from "../__fixtures__";
 import { createContentPostRemote, createPostRemote, fetchPost } from "../api";
 import { addCreatedPost, getPostData } from "../cache";
 import type { Post } from "../model";
-import { parseCreatePostInput } from "../schema";
+import { parseCreateContentPostRequest, parseCreatePostInput } from "../schema";
 
 type FeedPage = { postIds: string[]; nextCursor: string | null };
 
@@ -146,6 +146,82 @@ describe("createContentPostRemote (P2 contract)", () => {
 
     const post = await fetchPost(postId ?? "", { fetchImpl });
     expect(post?.body).toBe("Hello");
+  });
+
+  it("rejects coverMediaId outside the USER single-media rule (mock 400)", async () => {
+    const base = {
+      ownerType: "USER" as const,
+      ownerId: "u-1",
+      visibilityScope: "PUBLIC" as const,
+      visibilityRefId: null,
+      content: "Hello",
+      mediaIds: ["med_video"],
+      clientRequestId: "cover-scope",
+      poll: null,
+      publishImmediately: true as const,
+    };
+
+    await expect(
+      createContentPostRemote(
+        { ...base, coverMediaId: "nope", clientRequestId: "cover-scope-1" },
+        { fetchImpl: createMockFetch({ delayMs: 0 }) },
+      ),
+    ).rejects.toThrow();
+    await expect(
+      createContentPostRemote(
+        {
+          ...base,
+          mediaIds: ["m-1", "m-2"],
+          coverMediaId: "nope",
+          clientRequestId: "cover-scope-2",
+        },
+        { fetchImpl: createMockFetch({ delayMs: 0 }) },
+      ),
+    ).rejects.toThrow();
+  });
+});
+
+describe("parseCreateContentPostRequest (P4 cover rules)", () => {
+  const base = {
+    ownerType: "USER" as const,
+    ownerId: "u-1",
+    visibilityScope: "PUBLIC" as const,
+    visibilityRefId: null,
+    content: "Hello",
+    mediaIds: ["med_video"],
+    clientRequestId: "batch-1",
+    poll: null,
+    publishImmediately: true as const,
+  };
+
+  it("accepts a system-frame post without a cover", () => {
+    expect(parseCreateContentPostRequest(base)).toEqual(base);
+  });
+
+  it("accepts a custom cover for exactly one USER video", () => {
+    expect(
+      parseCreateContentPostRequest({ ...base, coverMediaId: "med_cover" }),
+    ).toMatchObject({ coverMediaId: "med_cover" });
+  });
+
+  it("rejects forbidden fields and non-USER or multi-media covers", () => {
+    expect(
+      parseCreateContentPostRequest({ ...base, schoolId: "s-1" }),
+    ).toBeNull();
+    expect(
+      parseCreateContentPostRequest({
+        ...base,
+        coverMediaId: "med_cover",
+        mediaIds: ["m-1", "m-2"],
+      }),
+    ).toBeNull();
+    expect(
+      parseCreateContentPostRequest({
+        ...base,
+        ownerType: "PAGE",
+        coverMediaId: "med_cover",
+      }),
+    ).toBeNull();
   });
 });
 
