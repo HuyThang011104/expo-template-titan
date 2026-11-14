@@ -103,6 +103,25 @@ describe("logger.error forward", () => {
       stage: "cover",
     });
   });
+
+  it("redacts signed playback URLs, Stream ids, and expiry", () => {
+    initObservability({ dsn: "" });
+    const error = jest.spyOn(console, "error").mockImplementation(() => {});
+
+    logger.error("video playback failed", {
+      playbackUrl: "https://cdn.example/media/m-video/playlist.m3u8?token=abc",
+      streamUid: "stream-1",
+      expiresAt: "2026-09-09T15:00:00.000Z",
+      postId: "p-video-restricted",
+    });
+
+    expect(error).toHaveBeenCalledWith("video playback failed", {
+      playbackUrl: "[REDACTED]",
+      streamUid: "[REDACTED]",
+      expiresAt: "[REDACTED]",
+      postId: "p-video-restricted",
+    });
+  });
 });
 
 describe("buildScreenName", () => {

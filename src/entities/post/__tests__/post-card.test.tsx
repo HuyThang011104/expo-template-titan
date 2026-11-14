@@ -21,20 +21,17 @@ import { hydratePost } from "../cache";
 import { PostCard } from "../ui/post-card";
 
 const mockPostVideoProps: {
-  aspectRatio?: number;
-  posterUrl?: string | null;
+  media?: unknown;
+  isOwnUpload?: boolean;
 }[] = [];
 
 jest.mock("../ui/post-video", () => {
   const RN = jest.requireActual("react-native");
   return {
-    PostVideo: (props: {
-      aspectRatio?: number;
-      posterUrl?: string | null;
-    }) => {
+    PostVideo: (props: { media?: unknown; isOwnUpload?: boolean }) => {
       mockPostVideoProps.push({
-        aspectRatio: props.aspectRatio,
-        posterUrl: props.posterUrl,
+        media: props.media,
+        isOwnUpload: props.isOwnUpload,
       });
       return <RN.View testID="stub-post-video" />;
     },
@@ -130,7 +127,7 @@ describe("PostCard", () => {
     expect(screen.getByText(/^@ava ·/)).toBeTruthy();
   });
 
-  it("passes the 9:16 frame and backend poster to the video block", async () => {
+  it("passes the backend video media object to the video block", async () => {
     const qc = testQueryClient();
     seedAuthor(qc);
     hydratePost(qc, mockVideoPost);
@@ -138,23 +135,23 @@ describe("PostCard", () => {
     await render(<PostCard postId="p-video" />, { wrapper: makeWrapper(qc) });
 
     expect(screen.getByTestId("stub-post-video")).toBeTruthy();
-    const media = mockVideoPost.media[0];
     expect(mockPostVideoProps.at(-1)).toMatchObject({
-      aspectRatio: 9 / 16,
-      posterUrl: media?.kind === "video" ? media.thumbnailUrl : null,
+      media: mockVideoPost.media[0],
+      isOwnUpload: false,
     });
   });
 
-  it("keeps the 9:16 frame without a poster while processing", async () => {
+  it("keeps the processing status surface for the owner", async () => {
     const qc = testQueryClient();
     seedAuthor(qc);
+    qc.setQueryData(queryKeys.me, { id: "u-1" });
     hydratePost(qc, mockProcessingVideoPost);
 
     await render(<PostCard postId="p-video-processing" />, { wrapper: makeWrapper(qc) });
 
     expect(mockPostVideoProps.at(-1)).toMatchObject({
-      aspectRatio: 9 / 16,
-      posterUrl: null,
+      media: mockProcessingVideoPost.media[0],
+      isOwnUpload: true,
     });
   });
 

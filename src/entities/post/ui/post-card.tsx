@@ -19,7 +19,6 @@ import { formatRelative } from "@/shared/lib/date";
 import { Avatar, Card, PressableScale, Skeleton, Text, useTheme } from "@/shared/ui";
 
 import { usePost, usePostAuthor, useViewerId } from "../queries";
-import { postVideoAspectRatio, postVideoPosterUrl } from "../video";
 import { MediaGrid } from "./media-grid";
 import { PostActions } from "./post-actions";
 import { PostBody } from "./post-body";
@@ -71,6 +70,8 @@ export type PostCardProps = {
    * `isActive`; detail screens leave it `true` for single-video autoplay.
    */
   isVideoActive?: boolean;
+  /** Owner-only video re-upload entry point (feature-owned navigation). */
+  onVideoReuploadPress?: () => void;
   /** `flat` (default) is the feed row; `card` keeps the framed variant. */
   surface?: "flat" | "card";
 };
@@ -120,6 +121,7 @@ export function PostCard({
   onMediaPress,
   onRepostPress,
   onHidePress,
+  onVideoReuploadPress,
   onOwnerEditPress,
   saveAffordance,
   onMentionPress,
@@ -154,8 +156,14 @@ export function PostCard({
   const [firstMedia] = post.media;
   const singleVideo =
     post.media.length === 1 && firstMedia?.kind === "video" ? firstMedia : null;
-  const videoAspectRatio = postVideoAspectRatio(singleVideo);
-  const videoPosterUrl = postVideoPosterUrl(singleVideo);
+  // Others never see an unavailable frame: hide pending/processing or
+  // null-display videos and keep body/like; owners keep the status surface.
+  const hideSingleVideo =
+    singleVideo !== null &&
+    !isOwner &&
+    (singleVideo.status === "PENDING" ||
+      singleVideo.status === "PROCESSING" ||
+      (singleVideo.displayUrl === null && singleVideo.status !== "FAILED"));
   const isFlat = surface === "flat";
   const sectionStyle = isFlat ? styles.sectionInset : undefined;
 
@@ -199,18 +207,18 @@ export function PostCard({
           />
         </View>
       ) : null}
-      {singleVideo ? (
+      {singleVideo && !hideSingleVideo ? (
         <View style={isFlat ? styles.mediaBleed : undefined}>
           <PostVideo
             postId={postId}
-            mediaUrl={singleVideo.playbackUrl ?? ""}
+            media={singleVideo}
             isActive={isVideoActive ?? true}
             rounded={!isFlat}
-            aspectRatio={videoAspectRatio}
-            posterUrl={videoPosterUrl}
+            isOwnUpload={isOwner}
+            onReuploadPress={onVideoReuploadPress}
           />
         </View>
-      ) : post.media.length > 0 ? (
+      ) : post.media.length > 0 && !(singleVideo && hideSingleVideo) ? (
         <MediaGrid
           media={post.media}
           variant={isFlat ? "feed" : "card"}

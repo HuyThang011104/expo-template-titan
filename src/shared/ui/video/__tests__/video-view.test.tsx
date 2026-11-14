@@ -17,13 +17,16 @@ const mockPause = jest.fn();
 const mockPlayer = { play: mockPlay, pause: mockPause, loop: false, muted: true, status: "readyToPlay" };
 const mockUseVideoPlayer = jest.fn(() => mockPlayer);
 const mockUseEvent = jest.fn(() => ({ status: "readyToPlay", isPlaying: false }));
+const mockSources: unknown[] = [];
 
 jest.mock("expo-video", () => {
   const React = jest.requireActual("react");
   const RN = jest.requireActual("react-native");
   return {
-    useVideoPlayer: (...args: unknown[]) =>
-      (mockUseVideoPlayer as (...a: unknown[]) => unknown)(...args),
+    useVideoPlayer: (...args: unknown[]) => {
+      mockSources.push(args[0]);
+      return (mockUseVideoPlayer as (...a: unknown[]) => unknown)(...args);
+    },
     VideoView: () => React.createElement(RN.View, { testID: "stub-video-view" }),
   };
 });
@@ -48,6 +51,7 @@ async function renderWithTheme(ui: React.ReactElement) {
 describe("SharedVideoView", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockSources.length = 0;
     mockUseEvent.mockReturnValue({ status: "readyToPlay", isPlaying: false });
   });
 
@@ -72,6 +76,40 @@ describe("SharedVideoView", () => {
       <SharedVideoView uri="https://example.com/a.mp4" shouldPlay testID="vid" />,
     );
     expect(screen.getByText("Video unavailable")).toBeTruthy();
+  });
+
+  it("passes an HLS source without caching for backend video", async () => {
+    await renderWithTheme(
+      <SharedVideoView
+        uri="https://cdn.example/media/m-video/playlist.m3u8?token=abc"
+        contentType="hls"
+        shouldPlay
+        testID="vid"
+      />,
+    );
+
+    expect(mockSources.at(-1)).toEqual({
+      uri: "https://cdn.example/media/m-video/playlist.m3u8?token=abc",
+      contentType: "hls",
+      useCaching: false,
+    });
+  });
+
+  it("reports player errors to the owner for manual retry", async () => {
+    const onError = jest.fn();
+    mockUseEvent.mockReturnValue({ status: "readyToPlay", isPlaying: false });
+    await renderWithTheme(
+      <SharedVideoView uri="https://example.com/a.mp4" shouldPlay onError={onError} testID="vid" />,
+    );
+    expect(onError).not.toHaveBeenCalled();
+
+    mockUseEvent.mockReturnValue({ status: "error", isPlaying: false });
+    await renderWithTheme(
+      <SharedVideoView uri="https://example.com/a.mp4" shouldPlay onError={onError} testID="vid" />,
+    );
+    await waitFor(() => {
+      expect(onError).toHaveBeenCalledTimes(1);
+    });
   });
 
   it("defaults to 16:9 for legacy posts", async () => {

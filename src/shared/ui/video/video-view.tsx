@@ -4,9 +4,14 @@
  * Wraps `expo-video` (SDK 57 docs: `useVideoPlayer` + `VideoView` + `useEvent`
  * from `expo`). Knows nothing about Post — F2/F3/detail reuse this.
  * One `useVideoPlayer` per mount; never share instances across `VideoView`s.
+ *
+ * Backend video is always HLS: callers pass `contentType="hls"` and keep
+ * `useCaching` off (HLS caching is unsupported on iOS). Player failures are
+ * reported through `onError` so the owner can show a manual Retry — there is
+ * no auto-retry and no auto-refresh here.
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, StyleSheet, View } from "react-native";
 import { useEvent } from "expo";
 import { Image } from "expo-image";
@@ -15,8 +20,14 @@ import { VideoView, useVideoPlayer } from "expo-video";
 import { Text } from "../text";
 import { useTheme } from "../theme/use-theme";
 
+export type SharedVideoContentType = "auto" | "progressive" | "hls";
+
 export type SharedVideoViewProps = {
   uri: string;
+  /** Backend HLS passes `"hls"`; legacy MP4 keeps the default `"auto"`. */
+  contentType?: SharedVideoContentType;
+  /** Always `false` for backend HLS (unsupported on iOS). */
+  useCaching?: boolean;
   shouldPlay: boolean;
   muted?: boolean;
   posterUrl?: string | null;
@@ -24,25 +35,38 @@ export type SharedVideoViewProps = {
   aspectRatio?: number;
   /** Feed cards render full-bleed with no radius. */
   rounded?: boolean;
+  onError?: () => void;
   testID?: string;
 };
 
 export function SharedVideoView({
   uri,
+  contentType = "auto",
+  useCaching = false,
   shouldPlay,
   muted = true,
   posterUrl,
   aspectRatio = 16 / 9,
   rounded = true,
+  onError,
   testID,
 }: SharedVideoViewProps) {
   const theme = useTheme();
   const [firstFrame, setFirstFrame] = useState(false);
 
-  const player = useVideoPlayer(uri, (p) => {
+  const source = useMemo(
+    () => ({ uri, contentType, useCaching }),
+    [uri, contentType, useCaching],
+  );
+  const player = useVideoPlayer(source, (p) => {
     p.loop = true;
     p.muted = true;
   });
+
+  const onErrorRef = useRef(onError);
+  useEffect(() => {
+    onErrorRef.current = onError;
+  }, [onError]);
 
   useEffect(() => {
     // `player` is a native mutable handle (docs-sanctioned: `player.play()`,
@@ -60,6 +84,10 @@ export function SharedVideoView({
   }, [player, shouldPlay]);
 
   const { status } = useEvent(player, "statusChange", { status: player.status });
+
+  useEffect(() => {
+    if (status === "error") onErrorRef.current?.();
+  }, [status]);
 
   if (status === "error") {
     return (

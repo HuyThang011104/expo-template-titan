@@ -60,6 +60,27 @@ type VideoPosterSource = {
   thumbnailUrl?: string | null;
 };
 
+/**
+ * Signed RESTRICTED playback expires; PUBLIC playback never expires. Only the
+ * restricted branch carries `expiresAt`, so anything else is always playable.
+ */
+export function isVideoPlaybackExpired(
+  media: { kind: string; displayUrl?: unknown } | null | undefined,
+  now: number = Date.now(),
+  skewMs = 5 * 60_000,
+): boolean {
+  if (!media || media.kind !== "video") return false;
+  const displayUrl = media.displayUrl as
+    | { kind?: unknown; expiresAt?: unknown } | null
+    | undefined;
+  if (!displayUrl || displayUrl.kind !== "video-restricted") return false;
+  const expiresAt =
+    typeof displayUrl.expiresAt === "string"
+      ? Date.parse(displayUrl.expiresAt)
+      : Number.NaN;
+  return Number.isFinite(expiresAt) && expiresAt <= now + skewMs;
+}
+
 export function postVideoAspectRatio(media?: { kind: string } | null): number {
   return media?.kind === "video" ? VIDEO_ASPECT_RATIO : LEGACY_POST_ASPECT_RATIO;
 }
