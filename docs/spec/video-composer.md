@@ -4,54 +4,59 @@
 >
 > Spec này là nguồn sự thật cho feature video composer. Code là nguồn sự thật
 > về hành vi; tài liệu này chốt phạm vi, quyết định kỹ thuật, contract với
-> backend và tiêu chí nghiệm thu. Kế hoạch chia PR nằm ở file riêng
-> (`schedule/video-composer-plan.md`, chưa tạo).
+> backend và tiêu chí nghiệm thu. Kế hoạch thi công nằm ở
+> `schedule/video-composer-plan.md` (P0–P5).
 
-| Trường       | Giá trị                                                                                                                              |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
-| Trạng thái   | **Approved v1.1 — music chọn từ catalog bundled; API contract là đề xuất chờ backend xác nhận**                                      |
-| Ngày         | 2026-11-08                                                                                                                           |
-| Phạm vi      | Video post dọc kiểu TikTok: quay/chọn, trim, cover, overlay, audio, draft, export, publish, feed playback                            |
-| Liên quan    | `docs/design-system.md`, `docs/feel-spec.md`, `AGENTS.md`, `src/features/composer/`, `src/entities/post/`, `modules/media-pipeline/` |
-| Nền tảng     | Expo SDK 57, RN 0.86.3, React 19.2.3, New Architecture, dev build, iOS 16.4+, Android API 28+                                        |
-| Không hỗ trợ | Web, Expo Go, simulator/emulator là môi trường nghiệm thu                                                                            |
+| Trường       | Giá trị                                                                                                                                                                                            |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Trạng thái   | **Approved v2.0 — contract final; bám `openapi/openapi.json`, backend specs và code đã land**                                                                                                      |
+| Ngày         | 2026-11-15                                                                                                                                                                                         |
+| Phạm vi      | Video post dọc kiểu TikTok: quay/chọn, trim, cover, overlay, audio, draft, export, publish, feed playback                                                                                          |
+| Liên quan    | `docs/design-system.md`, `docs/feel-spec.md`, `AGENTS.md`, `schedule/video-composer-plan.md`, `src/features/video-composer/`, `src/entities/post/`, `src/shared/media/`, `modules/media-pipeline/` |
+| Nền tảng     | Expo SDK 57, RN 0.86.3, React 19.2.3, New Architecture, dev build, iOS 16.4+, Android API 28+                                                                                                      |
+| Không hỗ trợ | Web, Expo Go, simulator/emulator là môi trường nghiệm thu                                                                                                                                          |
 
-> **Không đọc source backend.** Mọi endpoint dưới đây là đề xuất contract từ
-> phía mobile. Khi backend chốt, cập nhật `openapi/openapi.json` bằng
-> `pnpm contract:sync` rồi chạy `pnpm codegen`; không sửa tay file vendored.
+> **Nguồn contract:** `openapi/openapi.json` sinh từ gateway +
+> `backend-university/docs/spec/{media-domain-spec,CONTENT,feed-domain-spec}.md`.
+> Không tự bịa endpoint. Khi OpenAPI đổi: `pnpm contract:sync` →
+> `pnpm contract:verify` → `pnpm codegen`; không sửa tay file vendored.
 
 ---
 
 ## 0. Quyết định đã chốt
 
-| #   | Quyết định       | Giá trị                                                                                         | Hệ quả                                                                                 |
-| --- | ---------------- | ----------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| D1  | Loại nội dung    | **Video post dọc**, không phải Story 24h                                                        | Không có viewer story, không có expiry                                                 |
-| D2  | Điểm vào         | Create tab mở **Create menu**: Video / Photo or text / Drafts                                   | Không còn push thẳng `/composer`                                                       |
-| D3  | Số clip          | **Một clip** mỗi post                                                                           | Không multi-clip, không transition, không speed ramp                                   |
-| D4  | Thời lượng       | **1–60 giây**; source tối đa 10 phút / 500 MB                                                   | User trim một cửa sổ tối đa 60 giây                                                    |
-| D5  | Output           | **1080×1920, 30 fps, H.264, ~8 Mbps, AAC 128 kbps, MP4**, tối đa 100 MB                         | Luôn export MP4 cuối trước khi publish                                                 |
-| D6  | Feed             | Video post hiển thị **9:16**, full-bleed, poster từ cover đã upload                             | Feed cũ 16:9 vẫn đọc được                                                              |
-| D7  | Editor           | **Native RN controls + Skia canvas preview**                                                    | Không dựng toàn bộ UI bằng Skia                                                        |
-| D8  | Overlay          | Text, sticker, vẽ tay; **static cho toàn clip**                                                 | Timed overlay, animation, keyframe để sau                                              |
-| D9  | Toạ độ overlay   | **Normalized 0..1** theo khung output                                                           | Preview và export dùng cùng một draw function                                          |
-| D10 | Text input       | Native bottom sheet/TextInput; Skia chỉ render                                                  | Tránh IME/caret/selection trên canvas                                                  |
-| D11 | Audio            | Original + một music track (catalog bundled) + một voice-over; volume thủ công                  | Không ducking, không fade, không waveform                                              |
-| D12 | Cover            | Chọn thời điểm; generate từ **MP4 đã export**; JPEG 1080×1920                                   | Cover khớp 100% với frame đã publish                                                   |
-| D13 | Draft            | Local, namespaced theo user; SQLite JSON + file trong document directory                        | Không cloud draft, không sync                                                          |
-| D14 | Offline          | **Export offline có; publish offline không**                                                    | Publish cần mạng, lỗi thì giữ draft + file và Retry                                    |
-| D15 | Outbox           | **Không dùng outbox cho video**                                                                 | Tránh video 100 MB chặn outbox chat/photo                                              |
-| D16 | Backend          | Chỉ nhận **MP4 cuối + cover + caption + metadata**                                              | Không upload overlay/draft/audio track riêng                                           |
-| D17 | Dependencies     | Pin đúng bộ beta.4: Skia 3.7.4, WebGPU 0.19.0, Reanimated 4.5.3, Worklets 0.11.3, engine beta.4 | Không dùng README main chưa publish                                                    |
-| D18 | Engine lifecycle | Import **lazy** sau capability check                                                            | Dev client cũ không crash khi mở app                                                   |
-| D19 | Platform         | iOS 16.4+, Android API 28+, Vulkan 1.1; dev build                                               | Không Expo Go, không web                                                               |
-| D20 | Composer cũ      | Photo/text giữ nguyên; entry video chuyển sang editor mới                                       | Không có hai pipeline video song song                                                  |
-| D21 | Trim precision   | 100 ms; frame output 30 fps                                                                     | UI và metadata dùng ms                                                                 |
-| D22 | Fit              | `cover` mặc định; có toggle `contain`                                                           | Hỗ trợ video ngang, có letterbox đen                                                   |
-| D23 | Export queue     | Tối đa 1 active + 3 waiting do engine quản lý                                                   | UI chỉ cho một export tại một thời điểm                                                |
-| D24 | Publish retry    | Cùng `Idempotency-Key` khi retry không sửa; key mới nếu user sửa rồi đăng lại                   | Response mất không tạo post trùng                                                      |
-| D25 | Feature flag     | `isVideoEngineAvailable()` + fallback screen                                                    | Có thể ẩn Video/Drafts khi binary chưa rebuild                                         |
-| D26 | Music source     | **Catalog bundled trong app, 10 track dev-only**                                                | Không dùng document picker; track copy vào draft; đổi nguồn sau không đổi draft schema |
+| #   | Quyết định       | Giá trị                                                                                             | Hệ quả                                                                                 |
+| --- | ---------------- | --------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| D1  | Loại nội dung    | **Video post dọc**, không phải Story 24h                                                            | Không có viewer story, không có expiry                                                 |
+| D2  | Điểm vào         | Create tab mở **Create menu**: Video / Photo or text / Drafts                                       | Không còn push thẳng `/composer`                                                       |
+| D3  | Số clip          | **Một clip** mỗi post                                                                               | Không multi-clip, không transition, không speed ramp                                   |
+| D4  | Thời lượng       | **1–60 giây**; source tối đa 10 phút / 500 MB                                                       | User trim một cửa sổ tối đa 60 giây                                                    |
+| D5  | Output           | **1080×1920, 30 fps, H.264, ~8 Mbps, AAC 128 kbps, MP4**, tối đa 100 MB                             | MP4 là nguồn ingest cho Stream; playback là HLS                                        |
+| D6  | Feed             | Video post hiển thị **9:16**, full-bleed, HLS; poster = cover/Stream thumbnail                      | Ảnh/text giữ 16:9; video luôn 9:16                                                     |
+| D7  | Editor           | **Native RN controls + Skia canvas preview**                                                        | Không dựng toàn bộ UI bằng Skia                                                        |
+| D8  | Overlay          | Text, sticker, vẽ tay; **static cho toàn clip**                                                     | Timed overlay, animation, keyframe để sau                                              |
+| D9  | Toạ độ overlay   | **Normalized 0..1** theo khung output                                                               | Preview và export dùng cùng một draw function                                          |
+| D10 | Text input       | Native bottom sheet/TextInput; Skia chỉ render                                                      | Tránh IME/caret/selection trên canvas                                                  |
+| D11 | Audio            | Original + một music track (catalog bundled) + một voice-over; volume thủ công                      | Không ducking, không fade, không waveform                                              |
+| D12 | Cover            | **Optional**: system (Stream) mặc định; user chọn thì generate từ **MP4 đã export**, JPEG 1080×1920 | Bỏ qua cover vẫn publish; cover custom khớp frame                                      |
+| D13 | Draft            | Local, namespaced theo user; SQLite JSON + file trong document directory                            | Không cloud draft, không sync                                                          |
+| D14 | Offline          | **Export offline có; publish offline không**                                                        | Publish cần mạng, lỗi thì giữ draft + file và Retry                                    |
+| D15 | Outbox           | **Không dùng outbox cho video**                                                                     | Tránh video 100 MB chặn outbox chat/photo                                              |
+| D16 | Backend          | Stream nhận **MP4 cuối**; Content nhận caption + mediaIds + coverMediaId optional                   | Không upload overlay/draft/audio track riêng                                           |
+| D17 | Dependencies     | Pin đúng bộ beta.4: Skia 3.7.4, WebGPU 0.19.0, Reanimated 4.5.3, Worklets 0.11.3, engine beta.4     | Không dùng README main chưa publish                                                    |
+| D18 | Engine lifecycle | Import **lazy** sau capability check                                                                | Dev client cũ không crash khi mở app                                                   |
+| D19 | Platform         | iOS 16.4+, Android API 28+, Vulkan 1.1; dev build                                                   | Không Expo Go, không web                                                               |
+| D20 | Composer cũ      | Photo/text giữ nguyên; entry video chuyển sang editor mới                                           | Không có hai pipeline video song song                                                  |
+| D21 | Trim precision   | 100 ms; frame output 30 fps                                                                         | UI và metadata dùng ms                                                                 |
+| D22 | Fit              | `cover` mặc định; có toggle `contain`                                                               | Hỗ trợ video ngang, có letterbox đen                                                   |
+| D23 | Export queue     | Tối đa 1 active + 3 waiting do engine quản lý                                                       | UI chỉ cho một export tại một thời điểm                                                |
+| D24 | Publish retry    | Cùng `clientRequestId` trong body khi retry không sửa; id mới nếu user sửa rồi đăng lại             | Response mất không tạo post trùng                                                      |
+| D25 | Feature flag     | `isVideoEngineAvailable()` + fallback screen                                                        | Có thể ẩn Video/Drafts khi binary chưa rebuild                                         |
+| D26 | Music source     | **Catalog bundled trong app, 10 track dev-only**                                                    | Không dùng document picker; track copy vào draft; đổi nguồn sau không đổi draft schema |
+| D27 | Upload path      | **Direct-to-Stream**: init → PUT → notify → poll                                                    | Không multipart 100MB; không tự retry PUT; checkpoint vào draft                        |
+| D28 | Playback         | **HLS** qua `playbackUrl` (`contentType="hls"`)                                                     | Không MP4 + Range; không bật caching HLS trên iOS                                      |
+| D29 | Media state      | `PostMedia` có `displayUrl/status/visibility`; null khi PROCESSING/outage                           | Feed render skeleton/FAILED, không crash                                               |
+| D30 | Author           | Feed item = `PostResponseDto`, **không nhúng author**                                               | Resolve `GET /api/users/{actorId}` + cache                                             |
 
 ### 0.1 Ràng buộc dependency chính xác
 
@@ -73,17 +78,23 @@ README main branch của engine ghi Skia `3.9.1` / WebGPU `0.21.0`; các version
 này **chưa publish** và không dùng cho V1. Chỉ cân nhắc upgrade bằng PR riêng
 khi có release chính thức, kèm chạy lại toàn bộ test matrix.
 
-### 0.2 Giả định cần backend xác nhận
+### 0.2 Contract final (không còn giả định)
 
-1. Server/proxy chấp nhận multipart video tối đa **100 MB** và timeout upload
-   tối thiểu **10 phút**.
-2. Video URL trả về hỗ trợ **HTTP Range** và đúng `Content-Type` để
-   `expo-video` stream được.
-3. `POST /posts` hỗ trợ header `Idempotency-Key` (lưu tối thiểu 24 giờ).
-4. Server không transcode video trong V1; lưu nguyên MP4 đã upload.
-5. Server dọn orphan upload sau 24 giờ.
-6. Nếu backend không đáp ứng một mục, feature vẫn code được nhưng release bị
-   chặn cho đến khi có phương án.
+1. **Upload video**: `POST /api/media/videos/init` → `PUT <uploadUrl>` (binary
+   MP4, pre-signed, không Bearer) → `POST .../notify-uploaded` →
+   `GET /api/media/{id}` poll đến `READY/FAILED`. Stream encode ABR/HLS.
+2. **Playback**: `displayUrl.playbackUrl` là HLS manifest; không có MP4/Range.
+3. **Create post**: `POST /api/content/posts`, idempotency bằng
+   `clientRequestId` trong body; response `data = { postId }`, hydrate bằng
+   `GET /api/content/posts/{postId}`.
+4. **Cover optional**: ảnh `presign → PUT + headers → confirm`; gửi
+   `coverMediaId` khi có; bỏ qua = Stream thumbnail.
+5. **Envelope + path**: mọi response thành công bọc `{ success, data, ... }`;
+   path có prefix `/api`.
+6. **Orphan**: media `READY` + `attached_at IS NULL` sau 24h bị soft-delete.
+7. **Signed URL**: ảnh 15 phút, video 6 giờ; cover của video RESTRICTED dùng
+   chung `expiresAt` với video.
+8. **Rate limit**: 10 video/giờ, 20 ảnh/giờ; 429 kèm `retryAfterSeconds`.
 
 ---
 
@@ -110,7 +121,7 @@ khi có release chính thức, kèm chạy lại toàn bộ test matrix.
 - Cloud draft, cross-device draft, draft sync.
 - Background upload, resumable upload, publish khi offline.
 - Web support, Expo Go support, tablet-specific layout.
-- Server-side editing/transcoding.
+- Server-side editing/crop; transcode/ABR do Stream đảm nhiệm.
 - Layer reordering, grouping, blend mode.
 - Remote music catalog, search, waveform, beat detection, ducking.
 - Cover gallery/upload ảnh ngoài frame video.
@@ -178,14 +189,25 @@ idle
   -> editing
   -> exporting
   -> export_ready
-  -> uploading
-  -> publishing
+  -> [cover?] cover_uploading
+  -> video_init
+  -> video_uploading
+  -> video_notifying
+  -> video_processing
+  -> creating_post
+  -> hydrating
   -> posted
 
 exporting --cancel--> editing
 exporting --fail----> editing (error banner)
-uploading --fail----> export_ready (retry)
-publishing --fail---> export_ready (retry)
+cover_uploading --fail--> export_ready (retry)
+video_init --fail----> export_ready (retry)
+video_uploading --fail--> export_ready (retry; init lại nếu uploadUrl hết hạn)
+video_notifying --fail--> export_ready (retry notify)
+video_processing --timeout--> export_ready (poll tiếp)
+video_processing --failed--> export_ready (init lại; VIDEO_TOO_LONG → trim)
+creating_post --fail--> export_ready (retry cùng clientRequestId)
+hydrating --fail----> posted (post đã tạo; hydrate lại qua feed)
 export_ready --edit--> editing (mark stale)
 ```
 
@@ -232,7 +254,8 @@ isVideoEngineAvailable():
 - Lazy import bắt lỗi `install()`/`frameProtocolVersion` và hiện fallback
   "Rebuild the app" thay vì crash.
 - `MediaPipeline` check bằng `requireOptionalNativeModule("MediaPipeline")` và
-  method `generateThumbnail`; thiếu thì chặn publish (cover).
+  method `generateThumbnail`; thiếu thì không cho chọn cover custom, nhưng vẫn
+  publish được với Stream thumbnail.
 
 `hrefs` thêm:
 
@@ -391,7 +414,8 @@ Layout:
 ```
 
 - Caption max 280, cùng giới hạn `Post.body`; optional.
-- Cover preview 9:16; Change mở lại cover sheet.
+- Cover optional: default "Use system frame" (Stream thumbnail); "Choose cover"
+  mở cover sheet; bỏ chọn được, không chặn Post.
 - Summary duration, estimated/actual export size, audio tracks.
 - Export status:
   - `not_exported`: Post bấm -> export -> upload.
@@ -399,12 +423,17 @@ Layout:
   - `ready`: Post bấm -> upload.
   - `stale`: Post bấm -> export lại.
   - `failed`: error + Retry.
+- Progress: export 0–90; cover 90; upload 90–97; processing 97–99; post 99–100.
 - NetInfo offline: Post disabled, "Connect to publish"; draft vẫn mở được.
-- Trong export/upload: giữ màn hình sáng bằng `expo-keep-awake`.
-- App background/lock khi export/upload: abort, giữ draft, hiện "Continue when
-  you return"; không giả vờ chạy nền.
-- Sau success: xóa draft + file, `addCreatedPost`, đóng modal, toast "Posted".
-- Lỗi: giữ nguyên screen, hiện message + Retry; draft đã auto-save.
+- Trong export/upload/processing: giữ màn hình sáng bằng `expo-keep-awake`.
+- App background/lock khi export/upload/processing: abort, giữ draft, hiện
+  "Continue when you return"; không giả vờ chạy nền.
+- Video `PROCESSING`: hiện "Processing video…" + spinner; Post đã bấm thì chờ
+  poll, không cho bấm lần 2.
+- Sau success: xóa draft + file, `addCreatedPost` (nếu hydrate fail thì
+  invalidate feed), đóng modal, toast "Posted".
+- Lỗi: giữ nguyên screen, hiện message + Retry; draft đã auto-save. 429 hiện
+  thời gian chờ từ `retryAfterSeconds`.
 - Test IDs: `video-publish-caption`, `video-publish-button`,
   `video-export-progress`, `video-cover-change`.
 
@@ -422,14 +451,24 @@ Layout:
 
 ### 4.10 Feed video
 
-- `PostVideo` nhận `aspectRatio` và `posterUrl`; `SharedVideoView` nhận
-  `aspectRatio` (default 16/9 cho post cũ).
-- New video post: `aspectRatio = video.width / video.height` (output 9/16),
-  poster = `video.thumbnailUrl`.
-- Autoplay muted khi viewable, pause khi ra khỏi viewport; giữ hành vi hiện tại.
+- `PostCard` chọn first media video → `PostVideo` nhận `PostMedia` (không nhận
+  `mediaUrl`); author resolve riêng qua `GET /api/users/{actorId}`.
+- Player: `uri = media.playbackUrl` (HLS), `contentType="hls"`,
+  `posterUrl = media.thumbnailUrl`, khung **9:16** cố định, `contentFit="cover"`.
+- `useCaching={false}` cho HLS (không hỗ trợ iOS); không có nhánh MP4.
+- Autoplay muted khi viewable, pause khi ra khỏi viewport; 1 video active.
 - Không auto-unmute; user chủ động unmute.
-- Detail/media viewer dùng cùng metadata; nếu thiếu metadata fallback 16/9.
-- Không thay đổi shape `PostMedia`; `media` vẫn chứa video URL.
+- Trạng thái:
+  - `READY` + `playbackUrl`: player bình thường.
+  - `PENDING/PROCESSING` hoặc `displayUrl=null`: skeleton 9:16 "Processing
+    video…", không nút play.
+  - `FAILED`: khung lỗi gọn; bài của mình có "Re-upload".
+  - `displayUrl=null` ở feed người khác: ẩn khung video, giữ body.
+  - Player error: Retry thủ công (`video-retry-<postId>`).
+- Signed URL hết hạn (`video-restricted` + `expiresAt`, skew 5 phút):
+  `refreshPostVideo` invalidate canonical post rồi fetch lại; không tự gia hạn
+  token, không loop.
+- `status/visibility` null khi Media outage → coi như `displayUrl=null`, không crash.
 
 ---
 
@@ -679,17 +718,22 @@ duration = durationMs / 1000
 
 ### 7.6 Cover
 
-- UI chọn thời điểm trong cửa sổ trim; lưu `cover.timeMs` tương đối
-  composition.
-- Cover cuối cùng generate từ **MP4 export** bằng native MediaPipeline:
+- Cover là **optional**. Default = thumbnail do Stream sinh; user có thể chọn
+  frame trong cửa sổ trim (`cover.custom = true`, lưu `cover.timeMs` tương đối
+  composition).
+- Chỉ khi `cover.custom` mới generate từ **MP4 export** bằng native
+  MediaPipeline:
   - 1080×1920, JPEG quality 85, target ≤ 500 KB.
   - iOS: `AVAssetImageGenerator`, `appliesPreferredTrackTransform = true`,
     tolerance ±1 frame.
   - Android: `MediaMetadataRetriever`, frame gần nhất, xử lý rotation.
 - Tại sao từ export: overlay, trim, fit, màu đã đúng; không lệch preview.
-- Nếu cover generation fail: retry 1 lần; vẫn fail thì chặn publish với lỗi
-  `COVER_FAILED`.
-- Cover phải upload trước `POST /posts`.
+- Cover custom upload qua `presign → PUT + headers → confirm`, lấy
+  `coverMediaId`; gửi `coverMediaId` khi tạo post (chỉ USER, đúng 1 media).
+  Bỏ qua = không upload, backend dùng Stream thumbnail.
+- Nếu cover generation fail: retry 1 lần; vẫn fail thì cho bỏ cover (dùng
+  Stream thumbnail), không chặn publish.
+- Cover của video RESTRICTED được ký TTL 6h và dùng chung `expiresAt` với video.
 
 ### 7.7 Fit
 
@@ -829,7 +873,7 @@ Kết quả:
 - `source`: path, mime, width, height, durationMs, fileSize, rotation,
   codec, bitDepth, isHdr, hasAudio.
 - `trim`: startMs, endMs.
-- `cover`: timeMs.
+- `cover`: { timeMs, custom: boolean }.
 - `fit`: `cover` | `contain`.
 - `overlays`: text[], stickers[], drawing.
 - `audio`: originalVolume,
@@ -838,6 +882,9 @@ Kết quả:
 - `caption`: string.
 - `export`: { status, path, width, height, durationMs, fileSize,
   createdAt, errorCode } | null.
+- `coverMediaId`: string | null — confirmed cover; `null` = Stream thumbnail.
+- `upload`: { mediaId, uploadUrl, expiresAt, status } | null — checkpoint
+  `initialized → uploaded → processing → ready` để Retry chỉ lặp bước lỗi.
 - `lastStep`: `trim` | `edit` | `publish`.
 - Không lưu text/caption vào analytics/log.
 
@@ -1028,165 +1075,128 @@ generateThumbnail(options: {
 
 ### 11.1 Nguyên tắc
 
-- Server chỉ nhận **MP4 cuối + cover + caption + metadata**.
-- Không upload overlay JSON, draft, audio track riêng, filter metadata.
+- Mobile chỉ gửi **MP4 cuối** lên Stream; Content chỉ nhận caption + mediaIds +
+  `coverMediaId` optional. Không upload overlay JSON, draft, audio track riêng.
 - Publish online-only V1; không outbox video.
-- Retry thủ công dùng cùng `Idempotency-Key`.
-- Thứ tự upload: **cover trước, video sau, post cuối**. Cover nhỏ nên fail
-  sớm; nếu video fail, cover upload là orphan (TTL 24h).
-- Không tạo post nếu thiếu video/cover.
+- Retry thủ công; `clientRequestId` giữ create-post idempotent.
+- Thứ tự: cover (nếu custom) → video init/PUT/notify/poll → create post →
+  hydrate. Cover nhỏ fail sớm; video fail để lại cover orphan (TTL 24h).
+- Không tạo post khi video chưa `READY`; cover optional (bỏ qua = Stream
+  thumbnail).
+- Không gọi `attach`/`/api/internal/*` từ mobile — Content backend tự làm.
 
-### 11.2 Upload video
+### 11.2 Upload video (direct-to-Stream)
 
-```
-POST /uploads?kind=video
-Content-Type: multipart/form-data
+| Bước   | Method + path                                      | Request                     | Response `data`                                                   |
+| ------ | -------------------------------------------------- | --------------------------- | ----------------------------------------------------------------- |
+| Init   | `POST /api/media/videos/init`                      | `{ mimeType: "video/mp4" }` | `{ mediaId, status: "PENDING", streamUid, uploadUrl, expiresAt }` |
+| Upload | `PUT <uploadUrl>`                                  | binary MP4; không Bearer    | —                                                                 |
+| Notify | `POST /api/media/videos/{mediaId}/notify-uploaded` | —                           | `{ mediaId, status: "PROCESSING", changed }`                      |
+| Poll   | `GET /api/media/{mediaId}`                         | —                           | `{ mediaId, type, status, visibility, ownerId, displayUrl }`      |
 
-file=<mp4>
-durationMs=37000
-width=1080
-height=1920
-mimeType=video/mp4
-hasAudio=true
-```
-
-Response đề xuất:
-
-```json
-{
-  "mediaId": "med_video_123",
-  "url": "https://cdn.example/video/123.mp4",
-  "kind": "video",
-  "durationMs": 37000,
-  "width": 1080,
-  "height": 1920,
-  "mimeType": "video/mp4",
-  "hasAudio": true,
-  "sizeBytes": 42000000
-}
-```
-
-- Client dùng `uploadVideoMedia`, không dùng `uploadMedia` cho video, để:
-  - timeout 10 phút,
-  - append metadata,
-  - parse response video,
-  - không auto-retry (tránh upload lại 100 MB).
-- Upload ảnh cover dùng endpoint hiện có `POST /uploads?kind=image`.
-- Server validate:
-  - `durationMs` 1.000–60.000,
-  - width/height dương, tỉ lệ hợp lệ,
-  - MIME `video/mp4`,
-  - size <= 100 MB,
-  - owner của media khi tạo post.
-- Server trả URL hỗ trợ Range.
+- `uploadUrl` TTL **30 phút**; hết hạn → `init` lại (`mediaId` mới).
+- `PUT` không auto-retry; fail giữ draft; URL còn hạn thì Retry PUT.
+- `pollUntilReady`: 2s → 3s → 5s, timeout **5 phút**, dừng khi unmount/background.
+- Server enforce `maxDurationSeconds = 90`; vượt → `FAILED` reason
+  `VIDEO_TOO_LONG` → yêu cầu trim lại, không tự cắt.
+- Rate **10 video/giờ/user**; 429 `MEDIA.RATE_LIMITED` +
+  `metadata.retryAfterSeconds` + `Retry-After`.
+- `displayUrl` union nullable:
+  - `{ kind: "video-public", mediaId, visibility: "PUBLIC", playbackUrl, thumbnailUrl }`
+  - `{ kind: "video-restricted", mediaId, visibility: "RESTRICTED", playbackUrl, thumbnailUrl, expiresAt }`
+  - `null` khi chưa `READY` hoặc Media outage.
+- Mobile **không gửi `schoolId`**; backend derive từ auth/actor.
 
 ### 11.3 Create post
 
 ```
-POST /posts
-Idempotency-Key: <draft.clientPostId>
+POST /api/content/posts
 Content-Type: application/json
 
 {
-  "body": "Caption",
-  "mediaIds": ["med_video_123"],
-  "video": {
-    "durationMs": 37000,
-    "width": 1080,
-    "height": 1920,
-    "coverMediaId": "med_cover_456",
-    "hasAudio": true
-  }
+  "ownerType": "USER",
+  "ownerId": "<session userId>",
+  "visibilityScope": "PUBLIC",
+  "visibilityRefId": null,
+  "content": "Caption or null",
+  "mediaIds": ["<videoMediaId>"],
+  "coverMediaId": "<coverMediaId | omitted>",
+  "clientRequestId": "<draft.clientPostId>",
+  "poll": null,
+  "publishImmediately": true
 }
 ```
 
-Response đề xuất:
+Response `201`: `data = { postId }`.
 
-```json
-{
-  "id": "post_789",
-  "authorId": "user_1",
-  "body": "Caption",
-  "media": [{ "kind": "video", "url": "https://cdn.example/video/123.mp4" }],
-  "video": {
-    "durationMs": 37000,
-    "width": 1080,
-    "height": 1920,
-    "thumbnailUrl": "https://cdn.example/cover/456.jpg",
-    "hasAudio": true
-  },
-  "likeCount": 0,
-  "likedByMe": false,
-  "createdAt": "2026-11-08T10:00:00.000Z"
-}
-```
-
-- `coverMediaId` không cần trả lại; `thumbnailUrl` là đủ cho client.
-- `media` vẫn chứa video URL để tương thích feed cũ.
-- `video` optional; post cũ không có.
-- `body` optional/empty được; video là content bắt buộc.
+- Required: `ownerType`, `ownerId`, `visibilityScope`. v1 luôn `USER` +
+  `PUBLIC`; backend resolve scope thật theo mô hình Content.
+- Không gửi `schoolId`; backend derive cho `USER` qua Academic.
+- `coverMediaId` chỉ gửi khi user chọn cover và post có đúng 1 media (v1 USER).
+- `clientRequestId` **luôn gửi** = `draft.clientPostId`.
+- Schema `.strict()`: không gửi `body`, `video`, `durationMs`, `width`,
+  `height`, `hasAudio`, `Idempotency-Key`.
+- Hydrate: `GET /api/content/posts/{postId}` → `parsePost` → `addCreatedPost`.
+  Hydrate fail vẫn coi publish thành công; invalidate feed.
 
 ### 11.4 Idempotency
 
-- `clientPostId` tạo khi draft tạo mới; lưu draft.
-- Mỗi lần Post gửi cùng `Idempotency-Key`.
-- Server lưu key + response tối thiểu 24 giờ.
-- Nếu response mất, Retry không đổi nội dung dùng cùng key -> trả post gốc;
-  client không tạo trùng.
-- Nếu user quay lại Edit sau khi publish fail rồi Post lại, tạo
-  `clientPostId` mới và cảnh báo có thể duplicate nếu server đã tạo post cũ.
-  V1 không có "check publish status".
-- Nếu backend chưa hỗ trợ: vẫn gửi header (an toàn), nhưng release cần xác
-  nhận; nếu không, phải chấp nhận rủi ro duplicate và ghi rõ.
+- `clientRequestId` sinh khi tạo draft (`draft.clientPostId`), lưu draft.
+- Mỗi lần Post gửi cùng `clientRequestId` trong body; không dùng header.
+- Backend unique `(actorId, clientRequestId)`; replay trả post gốc
+  (`changed=false`), client không tạo trùng.
+- Retry create post 5xx/network/timeout dùng cùng `clientRequestId`; không
+  upload lại video.
+- Nếu user sửa rồi đăng lại sau publish fail, tạo `clientRequestId` mới và
+  chấp nhận rủi ro duplicate nếu server đã tạo post cũ (v1 không check status).
 
 ### 11.5 Lỗi publish
 
-| HTTP/Code       | UI message               | Hành vi                        |
-| --------------- | ------------------------ | ------------------------------ |
-| 401             | Session expired          | Refresh auth; nếu fail, login  |
-| 403             | Not allowed              | Không retry; giữ draft         |
-| 413             | Video is too large       | Không retry; yêu cầu trim/giảm |
-| 415             | Unsupported video format | Không retry; quay/chọn lại     |
-| 422             | Invalid video metadata   | Không retry; log code          |
-| 429             | Too many attempts        | Retry sau delay; giữ draft     |
-| 5xx             | Server error             | Retry được; giữ draft          |
-| NETWORK/TIMEOUT | Connection lost          | Retry; giữ draft; không outbox |
-| PARSE           | Invalid response         | Retry 1 lần; sau đó báo lỗi    |
+| HTTP/Code            | UI message               | Hành vi                              |
+| -------------------- | ------------------------ | ------------------------------------ |
+| 401                  | Session expired          | Refresh auth; nếu fail, login        |
+| 403                  | Not allowed              | Không retry; giữ draft               |
+| 413                  | Video is too large       | Không retry; yêu cầu trim/giảm       |
+| 415                  | Unsupported video format | Không retry; quay/chọn lại           |
+| 422                  | Invalid video metadata   | Không retry; log code                |
+| 429                  | Too many attempts        | Hiện `retryAfterSeconds`; user Retry |
+| 5xx                  | Server error             | Retry được; giữ draft                |
+| NETWORK/TIMEOUT      | Connection lost          | Retry; giữ draft; không outbox       |
+| PARSE                | Invalid response         | Retry 1 lần; sau đó báo lỗi          |
+| `VIDEO_TOO_LONG`     | Video is too long        | Không retry; trim lại                |
+| `PROCESSING_TIMEOUT` | Processing timed out     | Poll tiếp; không upload lại          |
+| `UPLOAD_EXPIRED`     | Upload link expired      | `init` lại rồi PUT                   |
+| 404 owner/notify     | Video not found          | Chặn; log; giữ draft                 |
 
 - Không retry tự động hàng loạt. User bấm Retry.
-- Upload video timeout: 10 phút; cover: 60 giây; post: 30 giây.
-- `client` hiện có timeout 10 giây; truyền `timeoutMs` cho upload.
-- Nếu cần Cancel upload: thêm `signal` vào `RequestOptions` (compose với
-  timeout). Nếu không làm, disable back/close và hiện "Keep app open".
+- Timeout: cover 60s; post 30s; poll 5 phút; PUT theo `expo-file-system`.
+- Cancel upload dùng `AbortSignal`; app background → abort + giữ draft.
 
 ### 11.6 Server requirements
 
-1. Multipart body >= 100 MB; proxy timeout >= 10 phút.
-2. `Range` requests cho video; `Accept-Ranges: bytes`; `Content-Type: video/mp4`.
-3. Lưu `hasAudio`, `durationMs`, `width`, `height` cùng media.
-4. Cover là image; có `thumbnailUrl` stable.
-5. Validate media thuộc user + kind trước khi tạo post.
-6. Dọn orphan upload 24 giờ.
-7. Không transcode V1; nếu transcode, vẫn phải giữ duration/metadata đúng.
-8. `Idempotency-Key` cho `POST /posts`.
-9. Không strip audio track khi lưu MP4.
-10. CDN cache cover/video; video không cache HTML.
+1. `POST /api/media/videos/init` trả Direct Upload URL; `PUT` nhận binary MP4.
+2. Webhook `video.asset.ready`/`errored` + polling reconcile; handler idempotent.
+3. Stream encode ABR/HLS + thumbnail; server enforce 90 giây.
+4. `displayUrl.playbackUrl` là HLS; token trên manifest bao segment.
+5. Cover: ảnh presign/PUT/confirm; RESTRICTED ký TTL 6h dùng chung video.
+6. `PostResponseDto.media[]` có `displayUrl/status/visibility` nullable.
+7. `POST /api/content/posts` strict schema, `clientRequestId` unique
+   `(actorId, clientRequestId)`, response `{ postId }`.
+8. Dọn orphan media 24h; soft-delete → purge 30 ngày.
+9. Envelope `{ success, statusCode, path, timestamp, data }`; path `/api`.
+10. Rate limit 10 video/giờ, 20 ảnh/giờ; 429 kèm `retryAfterSeconds`.
 
 ### 11.7 Contract workflow
 
 - Không sửa tay `openapi/openapi.json`.
-- Khi backend merge: `pnpm contract:sync` (đọc backend checkout) ->
-  `pnpm contract:verify` -> `pnpm codegen`.
-- Trước khi contract sẵn sàng:
-  - Handwritten types/API trong `src/entities/post/` và
-    `src/shared/media/upload.ts`.
-  - Không import generated type cho video.
-- Mock backend `src/shared/api/mock-handlers.ts` cập nhật:
-  - nhận `kind=video`,
-  - trả metadata,
-  - lưu post có `video`,
-  - trả `thumbnailUrl`.
-- E2E dùng mock; device QA dùng backend thật.
+- Khi backend merge: `pnpm contract:sync` → `pnpm contract:verify` →
+  `pnpm codegen`.
+- Không còn handwritten video contract; type/schema nằm ở
+  `src/entities/post/` + `src/shared/media/upload.ts` theo OpenAPI.
+- Mock `src/shared/api/mock-handlers.ts` mô phỏng đủ state machine:
+  `init → PUT → notify → poll`, cover presign/confirm, `{ postId }`, feed
+  `displayUrl` PUBLIC/RESTRICTED/PROCESSING/FAILED.
+- E2E dùng mock; device QA dùng backend thật (P5).
 
 ---
 
@@ -1195,77 +1205,131 @@ Response đề xuất:
 ### 12.1 Model
 
 ```ts
-export type PostVideo = {
-  durationMs: number;
-  width: number;
-  height: number;
-  thumbnailUrl: string;
-  hasAudio: boolean;
-};
+export type MediaStatus = "PENDING" | "PROCESSING" | "READY" | "FAILED" | "SOFT_DELETED";
+
+export type VideoDisplayUrl =
+  | {
+      kind: "video-public";
+      mediaId: string;
+      visibility: "PUBLIC";
+      playbackUrl: string;
+      thumbnailUrl: string;
+    }
+  | {
+      kind: "video-restricted";
+      mediaId: string;
+      visibility: "RESTRICTED";
+      playbackUrl: string;
+      thumbnailUrl: string;
+      expiresAt: string;
+    };
+
+export type PostMedia =
+  | {
+      kind: "image";
+      mediaId: string;
+      displayUrl: ImageDisplayUrl | null;
+      status: MediaStatus | null;
+      visibility: "PUBLIC" | "RESTRICTED" | null;
+      /** derived for existing image UI */ url: string | null;
+    }
+  | {
+      kind: "video";
+      mediaId: string;
+      displayUrl: VideoDisplayUrl | null;
+      status: MediaStatus | null;
+      visibility: "PUBLIC" | "RESTRICTED" | null;
+      playbackUrl: string | null;
+      thumbnailUrl: string | null;
+      expiresAt: string | null;
+    };
 
 export type Post = {
-  // ...existing
-  video?: PostVideo | null;
+  id: string;
+  authorId: string; // = PostResponseDto.actorId
+  body: string; // = content ?? ""
+  media: PostMedia[];
+  likeCount: number; // = reactionCount ?? 0
+  likedByMe: boolean; // = false until reactions expose viewer state
+  visibilityScope: "PUBLIC" | "SCHOOL" | "FACULTY" | "MAJOR" | "COHORT" | "CLASS";
+  createdAt: string;
 };
 ```
 
-- Giữ `PostMedia` nguyên shape `{ kind, url }`.
+- **Không còn `Post.video`** và metadata `{durationMs,width,height,...,hasAudio}`.
+- `postVideoAspectRatio()` trả hằng `9 / 16` cho video; ảnh/legacy dùng 16:9.
+- Ảnh map `displayUrl.thumbnail/original` → `url` để UI ảnh không vỡ; video
+  **không** giữ `url` MP4.
 - Không thêm overlay/draft vào entity.
-- `video` optional để post cũ parse được.
 
 ### 12.2 Schema
 
-- `postVideoSchema`:
-  - durationMs int >= 0,
-  - width/height int > 0,
-  - thumbnailUrl URL,
-  - hasAudio boolean.
-- `postSchema.video`: `.nullish()`.
-- `createVideoPostInputSchema` riêng:
+- `mediaDisplayUrlSchema`: union 4 nhánh (`image-public`, `image-restricted`,
+  `video-public`, `video-restricted`), nullable.
+- `postSchema` theo `PostResponseDto`:
+  - `content` nullable → `body`,
+  - `actorId` → `authorId`,
+  - `media[].displayUrl/status/visibility`,
+  - `reactionCount` → `likeCount`,
+  - `likedByMe` default `false`,
+  - không có `video`.
+- `createContentPostRequestSchema` strict (P4):
   ```ts
   {
-    body: string.trim().max(280),
-    videoMediaId: string.min(1),
-    coverMediaId: string.min(1),
-    durationMs: int 1000..60000,
-    width: int > 0,
-    height: int > 0,
-    hasAudio: boolean,
+    ownerType: "USER",
+    ownerId: string.min(1),
+    visibilityScope: "PUBLIC",
+    visibilityRefId: null,
+    content: string.trim().max(280).nullable(),
+    mediaIds: string[].min(1).max(1),
+    coverMediaId: string.min(1).optional(),
+    clientRequestId: string.min(1),
+    poll: null,
+    publishImmediately: true,
   }
   ```
 - Không nới `createPostInputSchema` cũ; composer photo/text không đổi.
-- `parseCreateVideoPostInput` log warn + null, không throw.
+- `parseCreateContentPostRequest` log warn + null, không throw.
+- Hỏng 1 media → degrade media đó, không mất cả post (PROCESSING/FAILED hợp lệ).
 
 ### 12.3 API
 
-- `createVideoPostRemote(input, { idempotencyKey, fetchImpl })`:
-  - body `{ body, mediaIds: [videoMediaId], video: {...} }`,
-  - header `Idempotency-Key`,
-  - parse `Post | null`.
-- `uploadVideoMedia(asset, metadata, { timeoutMs, fetchImpl })` trong shared
-  media/upload; trả `UploadedVideo`.
-- Không cache trong API; `addCreatedPost` ghi canonical list.
+- `publishVideoDraft` orchestration trong `features/video-composer/api`:
+  cover → init/PUT/notify/poll → create → hydrate.
+- `initVideo`, `putToUploadUrl`, `notifyUploaded`, `getMedia`, `pollUntilReady`,
+  `presignImage`, `putImage`, `confirmImage` trong `shared/media/upload.ts`.
+- `createContentPostRemote(input, { fetchImpl })`:
+  - body theo §11.3,
+  - trả `postId | null` (không trả full post),
+  - `clientRequestId` trong body, không header.
+- `fetchPost(postId)` hydrate canonical; không cache trong API;
+  `addCreatedPost` ghi canonical list.
 
 ### 12.4 Feed
 
-- `PostCard`:
-  - lấy first video media,
-  - truyền `aspectRatio` từ `post.video` hoặc 16/9,
-  - truyền `posterUrl = post.video?.thumbnailUrl ?? null`.
-- `PostVideo` thêm props `aspectRatio`, `posterUrl`.
-- `SharedVideoView` thêm prop `aspectRatio` default 16/9.
-- Không đổi testID cũ.
-- Detail/media viewer dùng cùng logic; nếu thiếu metadata, 16/9.
+- Feed item = `PostResponseDto`; `PostCard` chọn first media video.
+- `PostVideo` nhận `media: PostMedia`; truyền `uri = playbackUrl`,
+  `contentType="hls"`, `posterUrl = thumbnailUrl`, `aspectRatio = 9/16`,
+  `contentFit="cover"`.
+- `SharedVideoView` giữ `aspectRatio` default 16/9 cho legacy/ảnh; video
+  backend luôn truyền 9/16.
+- `status/visibility` null khi Media outage → render như `displayUrl=null`.
+- Expired `video-restricted` → `refreshPostVideo` (invalidate + fetch lại);
+  player error → Retry thủ công.
+- Không đổi testID cũ; thêm `video-retry-<postId>`.
+- Detail/media viewer dùng cùng logic; thiếu `displayUrl` thì skeleton/lỗi,
+  không fallback MP4.
 - `MediaGrid` vẫn xử lý ảnh; video single hiển thị qua `PostVideo`.
 
 ### 12.5 Compatibility
 
-- Post cũ không có `video`: parse OK, render 16/9, không poster.
-- Server cũ trả thiếu `video` cho post mới: feed vẫn render qua `media`, mất
-  poster/9:16; release cần backend đã deploy.
-- Client cũ gặp post video mới: `media` có video URL; vẫn render 16/9 như
-  hiện tại; không crash.
-- Không xóa `PostMedia.kind` video.
+- Post ảnh/text cũ: parse OK, giữ `url` derived từ `displayUrl.thumbnail`,
+  render 16/9.
+- Post không có media video hoặc Media outage: `status/visibility/displayUrl`
+  null → skeleton/lỗi gọn, không crash list.
+- Client cũ đọc `media[].url` **không còn** nhận MP4 cho video; video mới chỉ
+  có `displayUrl.playbackUrl`. Release cần client đã cập nhật.
+- Không xóa `PostMedia.kind`; không thêm lại `Post.video`.
 
 ---
 
@@ -1583,15 +1647,18 @@ Thêm vào `src/shared/analytics/events.ts`:
   - missing source,
   - max 20.
 - Publish:
-  - upload form fields,
-  - response parse,
-  - idempotency header,
-  - error mapping,
-  - no auto-retry video.
+  - state machine init → PUT → notify → poll → create → hydrate,
+  - checkpoint draft theo từng bước, retry chỉ lặp bước lỗi,
+  - create-post body đúng field; không gửi field cấm,
+  - `clientRequestId` replay, không header,
+  - `{ postId }` → `fetchPost`; hydrate fail vẫn success,
+  - error mapping 429/`VIDEO_TOO_LONG`/`PROCESSING_TIMEOUT`/`UPLOAD_EXPIRED`,
+  - no auto-retry PUT.
 - Feed:
-  - parse post có/không `video`,
-  - aspect ratio,
-  - poster fallback.
+  - parse `PostResponseDto` + `media[].displayUrl/status/visibility`,
+  - 9:16 cho video, 16:9 cho ảnh/legacy,
+  - poster từ `thumbnailUrl`,
+  - `isVideoPlaybackExpired` + `refreshPostVideo`.
 
 ### 18.2 Component
 
@@ -1601,24 +1668,28 @@ Thêm vào `src/shared/analytics/events.ts`:
 - Edit: add/move/scale/rotate text/sticker; draw; undo/redo; fit toggle.
 - Audio: catalog list, preview, select/change/remove, volume, record permission,
   re-record.
-- Publish: offline, export states, retry, cancel.
+- Publish: offline, export states, cover optional/system vs custom, init/upload/
+  processing/post states, 429 countdown, retry, cancel.
 - Drafts: empty, list, missing media, delete.
 - Không snapshot canvas pixel; mock engine hook.
 
 ### 18.3 Integration / E2E
 
 - Mock API `EXPO_PUBLIC_API_MOCK=true`:
-  - Create menu -> Video -> pick fixture -> trim -> text -> export stub ->
-    publish -> feed shows post.
+  - Create menu → Video → pick fixture → trim → text → export stub →
+    init/PUT/notify/poll → create post → feed HLS.
 - Upload fake:
-  - 200 success,
-  - 413 -> message,
-  - 500 -> retry,
-  - network drop -> keep draft.
+  - init/PUT/notify/poll success,
+  - 429 → countdown,
+  - `VIDEO_TOO_LONG` → trim message,
+  - `PROCESSING_TIMEOUT` → poll retry,
+  - 500 create → retry cùng `clientRequestId`,
+  - network drop → keep draft.
 - Draft kill/resume:
-  - kill app sau source copy,
+  - kill sau source copy,
   - kill sau overlay,
   - kill sau export,
+  - kill sau init/PUT/notify/post,
   - reopen.
 - Permission denial matrix.
 - Engine unavailable:
@@ -1643,47 +1714,60 @@ Thêm vào `src/shared/analytics/events.ts`:
 3. Text tiếng Việt + emoji; sticker; vẽ; undo/redo 20 lần.
 4. Original + music chọn từ catalog + voice; nghe rõ; drift < 100 ms tại 60 giây.
 5. Export; file 1080×1920, 30 fps, H.264, audio đúng; mở bằng player ngoài.
-6. Cover đúng frame; feed poster không nháy; video 9:16.
+6. Cover optional: bỏ qua -> post dùng Stream thumbnail; chọn cover -> đúng
+   frame; feed poster không nháy; video 9:16.
 7. Kill app giữa các bước; resume đúng; không mất overlay.
 8. Hủy export; không còn file tmp; draft còn.
-9. Publish offline -> disabled; online -> post; retry không duplicate.
-10. Dev client cũ (không có native module) -> app vẫn mở, fallback đúng.
-11. VoiceOver/TalkBack đi hết flow chính.
-12. Reduce motion + Dynamic Type không vỡ layout.
+9. Publish offline -> disabled; online -> PROCESSING -> post; retry không
+   duplicate; 429 hiện `retryAfterSeconds`.
+10. Signed URL video RESTRICTED hết hạn -> `refreshPostVideo` lấy playback URL mới, không loop.
+11. Video `FAILED`/`VIDEO_TOO_LONG` -> UI lỗi đúng, trim lại được.
+12. Dev client cũ (không có native module) -> app vẫn mở, fallback đúng.
+13. VoiceOver/TalkBack đi hết flow chính.
+14. Reduce motion + Dynamic Type không vỡ layout.
 
 ### 18.6 Definition of done
 
-- Spec này được approve.
+- Spec này được approve (v2.0).
 - Dependency/patch/native build xanh trên iOS + Android.
 - Audio gate pass.
 - Unit/component/E2E xanh.
 - Device matrix pass.
-- API contract backend xác nhận; mock cập nhật.
+- API contract khớp `openapi/openapi.json`; mock state machine cập nhật.
+- Không còn `uploadVideoMedia` multipart/`/uploads` cho video; không còn
+  `Post.video`/`postVideoSchema`/`Idempotency-Key`.
+- Publish dùng `POST /api/content/posts` + `clientRequestId`; hydrate `{postId}`;
+  retry không tạo duplicate.
+- Feed parse `PostResponseDto` + `displayUrl/status/visibility`; HLS
+  PUBLIC/RESTRICTED; `refreshPostVideo` khi hết hạn.
+- Cover: bỏ qua được; chọn được (USER, đúng 1 media); TTL thumbnail 6h khi
+  RESTRICTED.
 - Không regression composer/feed/outbox.
-- `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm contract:verify` xanh.
+- `pnpm lint`, `pnpm typecheck`, `pnpm lint:boundaries`, `pnpm check:tokens`,
+  `pnpm test -- --ci`, `pnpm contract:verify` xanh.
 - Rollout flag/kill switch đã có.
 
 ---
 
 ## 19. Rollout
 
-| Phase | Nội dung                                                              | Gate                                  |
-| ----- | --------------------------------------------------------------------- | ------------------------------------- |
-| 0     | Dependency spike: build, patch, preview 1 clip, export silent, memory | iOS + Android build xanh; export chạy |
-| 1     | Capture, library, metadata, trim, cover, export silent, feed publish  | Device matrix cơ bản                  |
-| 2     | Text, sticker, draw, undo/redo, fit                                   | Overlay WYSIWYG pass                  |
-| 3     | Audio original + music + voice                                        | Audio gate pass                       |
-| 4     | Drafts, publish/API, idempotency, errors                              | API contract + E2E                    |
-| 5     | Hardening, a11y, perf, rollout                                        | Full acceptance                       |
+| Giai đoạn    | Nội dung                                                                | Gate                                            |
+| ------------ | ----------------------------------------------------------------------- | ----------------------------------------------- |
+| VC0–VC3, VC5 | Native foundation; capture/trim/cover/export; overlay; audio; hardening | landed; device/audio gate còn lại               |
+| P0           | Contract alignment `/api`, envelope, `PostResponseDto`, `displayUrl`    | parse PUBLIC/RESTRICTED/PROCESSING/FAILED/null  |
+| P1           | Upload client init/PUT/notify/poll + image presign                      | mock E2E; 429; expired URL                      |
+| P2           | Publish rewrite; cover optional; `clientRequestId`; hydrate             | không còn `/uploads`; retry không duplicate     |
+| P3           | Feed playback HLS; status UI; expiry Retry; log redact                  | device PUBLIC/RESTRICTED; không vỡ list         |
+| P4           | Cover optional UX                                                       | publish không cover OK; custom cover đúng frame |
+| P5           | Staging/device/cleanup                                                  | DoD §18.6                                       |
 
-- Phase 0 là **go/no-go**: nếu export/preview không ổn định trên thiết bị thật,
-  dừng trước khi làm UI.
+- VC0 vẫn là **go/no-go** lịch sử: export/preview không ổn định thì không làm UI.
+- Theo code hiện tại P0–P4 đã có; P5 là gate thiết bị/staging còn lại.
 - Feature flag:
   - `isVideoEngineAvailable()` (binary),
   - `VIDEO_MULTITRACK_AUDIO` (audio gate),
   - có thể thêm remote flag sau; V1 dùng local constant + EAS Update.
-- Rollout nội bộ trước; không bật cho production đến khi audio/cover/publish
-  pass.
+- Rollout nội bộ trước; không bật production đến khi audio/cover/publish pass.
 - Kill switch: ẩn Video/Drafts trong Create menu nếu crash rate tăng; composer
   photo/text vẫn dùng được.
 
@@ -1691,26 +1775,27 @@ Thêm vào `src/shared/analytics/events.ts`:
 
 ## 20. Risks và mitigations
 
-| Risk                                          | Mức        | Mitigation                                                     |
-| --------------------------------------------- | ---------- | -------------------------------------------------------------- |
-| Beta engine lỗi production                    | Cao        | Phase 0 gate; pin version; feature flag; test matrix           |
-| Audible output/A-V sync chưa qualify          | Cao        | Audio gate; fallback original-only; no-go nếu original fail    |
-| 4K cases known issues                         | Trung bình | Downscale 1920; reject HDR/10-bit; test 4K                     |
-| Memory/OOM trên máy 4 GB                      | Cao        | Budget tiers; maxLongSide; 1080 output; no 4K decode           |
-| Skia patch/pnpm store                         | Cao        | pnpm patch; hash verify; no postinstall write; CI              |
-| Native build phức tạp (Dawn/Node)             | Trung bình | Dev build; EAS; document; Phase 0                              |
-| Expo SDK 57 vs Skia 3 lệch version chính thức | Trung bình | Dev build; expo-doctor; test; upgrade sau                      |
-| React Compiler phá worklet                    | Trung bình | "use no memo" nếu cần; test production build                   |
-| Font/sticker/music license                    | Trung bình | OFL/CC0 assets; music dev-only thay trước release; ghi license |
-| Text tiếng Việt/emoji tofu                    | Trung bình | Font coverage test; system fallback                            |
-| Upload 100 MB timeout/proxy                   | Cao        | Backend requirement; 8 Mbps; timeout 10m; retry manual         |
-| Duplicate post khi response mất               | Trung bình | Idempotency-Key; backend confirm                               |
-| Storage đầy do draft                          | Trung bình | Limits; cleanup; 2× free check; delete all                     |
-| Draft backup iCloud/Android                   | Thấp       | Exclude nếu được; document                                     |
-| Offline publish kỳ vọng                       | Trung bình | Spec rõ online-only; UI message; defer background              |
-| Old dev client crash                          | Cao        | Lazy import; TurboModule check; fallback                       |
-| Feed cũ 16:9                                  | Thấp       | Default aspect ratio; optional video metadata                  |
-| API backend chưa sẵn sàng                     | Cao        | Contract proposal; mock; feature flag; không hand-edit OpenAPI |
+| Risk                                          | Mức        | Mitigation                                                                          |
+| --------------------------------------------- | ---------- | ----------------------------------------------------------------------------------- |
+| Beta engine lỗi production                    | Cao        | Phase 0 gate; pin version; feature flag; test matrix                                |
+| Audible output/A-V sync chưa qualify          | Cao        | Audio gate; fallback original-only; no-go nếu original fail                         |
+| 4K cases known issues                         | Trung bình | Downscale 1920; reject HDR/10-bit; test 4K                                          |
+| Memory/OOM trên máy 4 GB                      | Cao        | Budget tiers; maxLongSide; 1080 output; no 4K decode                                |
+| Skia patch/pnpm store                         | Cao        | pnpm patch; hash verify; no postinstall write; CI                                   |
+| Native build phức tạp (Dawn/Node)             | Trung bình | Dev build; EAS; document; Phase 0                                                   |
+| Expo SDK 57 vs Skia 3 lệch version chính thức | Trung bình | Dev build; expo-doctor; test; upgrade sau                                           |
+| React Compiler phá worklet                    | Trung bình | "use no memo" nếu cần; test production build                                        |
+| Font/sticker/music license                    | Trung bình | OFL/CC0 assets; music dev-only thay trước release; ghi license                      |
+| Text tiếng Việt/emoji tofu                    | Trung bình | Font coverage test; system fallback                                                 |
+| Stream encode chậm/fail                       | Cao        | Poll 5 phút; UI PROCESSING/FAILED; init lại khi uploadUrl hết hạn hoặc asset FAILED |
+| Duplicate post khi response mất               | Trung bình | `clientRequestId` unique; retry trả post cũ                                         |
+| Signed URL hết hạn giữa phiên                 | Trung bình | `expiresAt` + `refreshPostVideo` + Retry; không loop                                |
+| Storage đầy do draft                          | Trung bình | Limits; cleanup; 2× free check; delete all                                          |
+| Draft backup iCloud/Android                   | Thấp       | Exclude nếu được; document                                                          |
+| Offline publish kỳ vọng                       | Trung bình | Spec rõ online-only; UI message; defer background                                   |
+| Old dev client crash                          | Cao        | Lazy import; TurboModule check; fallback                                            |
+| Feed cũ 16:9                                  | Thấp       | Ảnh/legacy 16:9; video luôn 9:16                                                    |
+| Contract drift so với OpenAPI                 | Trung bình | `contract:sync/verify`; spec cập nhật; không hand-edit                              |
 
 ---
 
@@ -1730,7 +1815,8 @@ Các mục sau **không làm V1**; không thêm code path nửa vời:
 - HEVC output, 60 fps output, 4K output.
 - Manual pan/zoom, crop rectangle, layer reorder/group/blend.
 - Cover upload từ ảnh ngoài.
-- Server-side editing/transcoding.
+- Server-side editing; Stream chỉ encode/distribute, không cắt/crop theo ý user.
+- In-app HLS caching / offline video playback.
 
 ---
 
@@ -1744,7 +1830,7 @@ Các mục sau **không làm V1**; không thêm code path nửa vời:
   "clientPostId": "d8f2b1c4-3a7e-4f10-9b2a-6c1d2e3f4a5b",
   "createdAt": "2026-11-08T09:50:00.000Z",
   "updatedAt": "2026-11-08T10:02:13.000Z",
-  "lastStep": "edit",
+  "lastStep": "publish",
   "source": {
     "path": "file:///.../video-drafts/user_1.abc123/d8f2.../source.mov",
     "mimeType": "video/quicktime",
@@ -1759,7 +1845,7 @@ Các mục sau **không làm V1**; không thêm code path nửa vời:
     "hasAudio": true
   },
   "trim": { "startMs": 1200, "endMs": 38200 },
-  "cover": { "timeMs": 1500 },
+  "cover": { "timeMs": 1500, "custom": true },
   "fit": "cover",
   "overlays": {
     "text": [
@@ -1813,8 +1899,15 @@ Các mục sau **không làm V1**; không thêm code path nửa vời:
     }
   },
   "caption": "Caption",
+  "coverMediaId": "med_cover_456",
+  "upload": {
+    "mediaId": "med_video_123",
+    "uploadUrl": "https://upload.cloudflarestream.com/...",
+    "expiresAt": "2026-11-08T10:30:00.000Z",
+    "status": "ready"
+  },
   "export": {
-    "status": "stale",
+    "status": "ready",
     "path": "file:///.../video-exports/user_1.abc123/d8f2....mp4",
     "width": 1080,
     "height": 1920,
@@ -1843,7 +1936,7 @@ Các mục sau **không làm V1**; không thêm code path nửa vời:
 | Audio          | `video-audio-original-volume`, `video-music-list`, `video-music-track-<id>`, `video-music-preview`, `video-music-remove`, `video-voice-record` |
 | Publish        | `video-publish-caption`, `video-publish-button`, `video-export-progress`, `video-cover-change`                                                 |
 | Drafts         | `video-drafts-screen`, `video-draft-row-<id>`                                                                                                  |
-| Feed           | `post-video-<id>` (giữ nguyên), `video-toggle-<id>`, `video-mute-<id>`                                                                         |
+| Feed           | `post-video-<id>` (giữ nguyên), `video-toggle-<id>`, `video-mute-<id>`, `video-retry-<postId>`                                                 |
 
 ---
 
@@ -1867,12 +1960,17 @@ src/features/video-composer/
     sticker-sheet.tsx
     audio-sheet.tsx
     timeline.tsx
+    draw-canvas.tsx
+    volume-slider.tsx
   hooks/
     use-video-draft.ts
+    use-video-drafts.ts
     use-video-engine.ts
     use-overlay-editor.ts
     use-export.ts
     use-publish-video.ts
+    use-audio-recorder.ts
+    use-video-cleanup.tsx
   lib/
     composition.ts
     music-catalog.ts
@@ -1882,6 +1980,18 @@ src/features/video-composer/
     limits.ts
     errors.ts
     paths.ts
+    draft-schema.ts
+    draft-store.ts
+    cleanup.ts
+    cleanup-expo.ts
+    storage-guard.ts
+    validate-source.ts
+    trim.ts
+    format.ts
+    audio-config.ts
+    audio-files.ts
+    audio-session.ts
+    engine-availability.ts
   api/
     publish.ts
 
@@ -1890,13 +2000,28 @@ src/app/(modals)/video-composer.tsx
 src/app/(shared)/video-drafts.tsx
 
 src/features/composer/components/create-menu-sheet.tsx
-src/entities/post/video.ts
-src/entities/post/schema.ts
-src/entities/post/api.ts
-src/shared/media/upload.ts
-src/shared/media/video-info.ts
+src/entities/post/
+  model.ts              # Post, PostMedia, PostAuthor
+  video.ts              # VideoDisplayUrl, MediaStatus, 9:16 helpers
+  schema.ts             # PostResponseDto mapping + createContentPostRequestSchema
+  api.ts                # createContentPostRemote, fetchPost
+  cache.ts              # isVideoUrlExpired, refreshPostVideo, addCreatedPost
+  queries.ts            # usePostAuthor
+  ui/post-card.tsx
+  ui/post-video.tsx
+  ui/media-grid.tsx
+
+src/shared/media/
+  upload.ts             # initVideo, putToUploadUrl, notifyUploaded, getMedia,
+                        # pollUntilReady, presignImage, putImage, confirmImage
+  picker.ts
+  video-info.ts
+  index.ts
+
 src/shared/ui/video/video-view.tsx
-src/shared/ui/icons/icon-map.ts
+src/shared/api/endpoints.ts
+src/shared/api/envelope.ts
+src/shared/observability/logger.ts
 src/shared/analytics/events.ts
 src/shared/i18n/locales/{en,vi,es}.json
 src/shared/storage/db/drafts.ts
@@ -1924,3 +2049,7 @@ assets/music/*
 - Engine repo: https://github.com/batical/react-native-skia-webgpu-video
 - Engine npm: https://www.npmjs.com/package/react-native-skia-webgpu-video
 - React Native Skia: https://shopify.github.io/react-native-skia/
+- Cloudflare Stream: https://developers.cloudflare.com/stream/
+- Backend specs: `backend-university/docs/spec/media-domain-spec.md`,
+  `CONTENT.md`, `feed-domain-spec.md`
+- Thi công: `schedule/video-composer-plan.md`
