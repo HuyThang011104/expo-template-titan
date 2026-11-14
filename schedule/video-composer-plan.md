@@ -1,12 +1,14 @@
 # Plan Video Composer — Backend-first (plan duy nhất)
 
 > **Nguồn sự thật:** `openapi/openapi.json` (contract sinh từ gateway) + `backend-university/docs/spec/{media-domain-spec,CONTENT,feed-domain-spec}.md` + code đã landed.
+> **Gap đã đóng:** `backend-university/schedule/refactor/video-contract-gaps-plan.md` (R0 đã chốt G1–G8). Mọi contract dưới đây là **final**, không còn open question; nếu backend đổi, cập nhật file này trước khi code.
 > **Plan này thay thế toàn bộ** `schedule/f7b-video-backend-plan.md` (đã xóa) và nội dung cũ của `schedule/video-composer-plan.md`. Không tồn tại plan video thứ hai. Mọi PR video đọc plan này trước khi code.
 > Mỗi mục `P*.x` = 1 PR độc lập. Không gộp 2 mục vào một PR.
+> **Điều kiện backend:** `backend-university/schedule/refactor/video-contract-gaps-plan.md` R0 (spec) + R6 (OpenAPI) phải xong trước P0; P1 cần R4 (429), P2 cần R3 (school/cover/idempotency), P3 cần R2 (status/visibility) **+ R2b (feed hydrate thật)**, P4 cần R1+R3.
 
 | Trường | Giá trị |
 |---|---|
-| Trạng thái | Active — thay thế F7b cũ + plan VC cũ |
+| Trạng thái | Active — gaps đã đóng (backend R0); implement P0–P5 |
 | Ngày | 2026-11-10 |
 | Phạm vi | Toàn bộ video còn lại: contract alignment, upload, cover, publish, feed playback, migration code cũ, test/device gate |
 | Không làm lại | Editor/trim/overlay/audio/draft/export local đã landed (VC0–VC3, VC5) |
@@ -27,6 +29,7 @@
 | VC4 — Publish | **Đã code nhưng SAI contract backend** (multipart `/uploads?kind=video`, body `{body, mediaIds, video{...}}`, cover upload riêng). Sẽ bị thay ở P2/P4 |
 | VC5 — Hardening | A11y, i18n, analytics, logger redact, kill switch, perf code — landed; device gates chưa chạy |
 | Feed video | Mock 16:9 MP4 `{kind,url}` + `Post.video` metadata; **chưa có HLS/status/signed URL** |
+| Community/PAGE | Backend Community BC chưa có (stub fail-closed) → **v1 video chỉ `ownerType=USER`**; PAGE là spec-only, mobile không làm. |
 
 Quyết định: **không giữ song song code path cũ**. P0–P4 thay thế các phần liên quan; test cũ của contract sai bị xóa/viết lại trong cùng PR.
 
@@ -65,6 +68,7 @@ Quyết định: **không giữ song song code path cũ**. P0–P4 thay thế c�
     "playbackUrl": "...m3u8?token=...", "thumbnailUrl": "...", "expiresAt": "ISO" }
   ```
 - `displayUrl = null` khi asset chưa `READY` hoặc không resolve được.
+- Mobile **không gửi `schoolId`** cho video init; backend lấy từ auth/actor.
 - `attach` (`POST /api/media/{id}/attach`) là **server-to-server**: Content backend tự gọi khi đính media vào draft/publish (`media-domain-spec.md:158-169`, `CONTENT.md:596-609`). **Mobile không gọi attach**, không gọi `/api/internal/*`.
 - Orphan: `READY` + `attached_at IS NULL` sau 24h bị soft-delete. Upload xong mà không tạo post → media tự dọn; không cần client cleanup.
 
@@ -78,43 +82,49 @@ Quyết định: **không giữ song song code path cũ**. P0–P4 thay thế c�
 
 - Ảnh ≤ 10MB, TTL presign 10 phút, verify magic bytes (`media-domain-spec.md:137-145, 249, A1`).
 - `headers` từ presign **phải** gửi kèm khi PUT.
+- Mobile **không gửi `schoolId`** cho image presign; chỉ gửi `mimeType`, `ownerType:"USER"`, `ownerId`.
 
 ### 1.4 Content — tạo post
 
-`CreatePostRequestDto` (`openapi.json:12169-12258`):
+`CreatePostRequestDto` (**final** sau backend R0):
 
 ```json
 {
   "ownerType": "USER",
-  "ownerId": "<user UUID>",
-  "schoolId": "<school UUID>",
-  "visibilityScope": "PUBLIC | SCHOOL | FACULTY | MAJOR | COHORT | CLASS",
-  "visibilityRefId": "<UUID|null>",
+  "ownerId": "<session userId>",
+  "visibilityScope": "PUBLIC",
+  "visibilityRefId": null,
   "content": "caption or null",
   "mediaIds": ["<video media UUID>"],
+  "coverMediaId": "<cover media UUID | omitted>",
+  "clientRequestId": "<draft.clientPostId>",
   "poll": null,
   "publishImmediately": true
 }
 ```
 
-- Required: `ownerType`, `ownerId`, `schoolId`, `visibilityScope`.
-- `additionalProperties: false` → **không được gửi** `body`, `video`, `coverMediaId` (trừ khi backend bổ sung — xem G1), `durationMs`, `width`, `height`, `hasAudio`.
+- Required: `ownerType`, `ownerId`, `visibilityScope`.
+- `schoolId` **optional**: mobile **bỏ hẳn**; backend tự derive cho `USER` qua Academic. Chỉ `PAGE` mới cần, nhưng v1 PAGE chưa mở.
+- `coverMediaId` optional: chỉ gửi khi user chọn cover **và** post có đúng 1 media; v1 chỉ `USER`. Không gửi = Stream thumbnail.
+- `clientRequestId` optional nhưng **luôn gửi** = `draft.clientPostId`; backend unique `(actorId, clientRequestId)`, replay trả `postId` cũ.
+- `additionalProperties: false` → **không được gửi** `body`, `video`, `durationMs`, `width`, `height`, `hasAudio`, `Idempotency-Key`.
 - Response 201: `data = { postId }` (`PostIdResponseDto`), **không** trả full post. Muốn hydrate phải `GET /api/content/posts/{postId}`.
 - Feed/detail trả `PostResponseDto` (`openapi.json:12646-13014`):
   - `content` thay cho `body`
   - `actorId` thay cho `authorId`
-  - `media[] = { mediaId, displayOrder, displayUrl }` — **không có `status`, không có `url`**
+  - `media[] = { mediaId, displayOrder, status, visibility, displayUrl }` — `status`/`visibility` **nullable** khi Media outage; `displayUrl` nullable
   - `reactionCount` thay cho `likeCount`; **không có `likedByMe`**
   - `visibilityScope`, `status`, `createdAt`, ...
-  - **không nhúng `author`**; feed item shape chưa được type trong openapi (`FeedPageResponseDto.items: {}`).
+  - **không nhúng `author`**; feed item = `PostResponseDto`, author resolve riêng qua `GET /api/users/{actorId}` (xem §4.2).
 
 ### 1.5 Giới hạn/lifecycle backend
 
 - Video ≤ **90 giây** (A2); mobile export ≤ 60s nên thoả.
-- Rate **10 video/giờ**, **20 ảnh/giờ**; 429.
-- Signed URL TTL: ảnh 15 phút, video **6 giờ** (A8).
-- Soft delete → purge sau 30 ngày.
+- Rate **10 video/giờ**, **20 ảnh/giờ**; 429 kèm `metadata.retryAfterSeconds` + header `Retry-After` (backend R4).
+- Signed URL TTL: ảnh 15 phút, video **6 giờ** (A8); cover của video RESTRICTED ký **6h** và dùng chung `expiresAt` với video.
+- Soft delete → purge sau 30 ngày; cover được Content xoá cùng draft (backend lưu trên `PostMedia`).
 - Không transcode cắt/crop nội dung; Stream encode ABR/HLS và sinh thumbnail mặc định.
+- HLS: token trên manifest bao segment; không cần token riêng cho segment (verify staging P5).
 
 ---
 
@@ -122,7 +132,7 @@ Quyết định: **không giữ song song code path cũ**. P0–P4 thay thế c�
 
 | # | Quyết định | Hệ quả kỹ thuật |
 |---|---|---|
-| P1 | **Cover: hỗ trợ cả 2.** Default = backend/Stream tự sinh; user có thể chọn frame. | Mobile không bắt buộc chọn cover; nếu chọn mới upload ảnh + gửi `coverMediaId`. Cần backend bổ sung G1. Không chặn publish khi user bỏ qua. |
+| P1 | **Cover: hỗ trợ cả 2.** Default = backend/Stream tự sinh; user có thể chọn frame. | Mobile không bắt buộc chọn cover; nếu chọn mới upload ảnh + gửi `coverMediaId`. Backend đã có (G1). v1 chỉ `USER`, đúng 1 media; không chặn publish khi user bỏ qua. |
 | P2 | **Aspect ratio: frontend sở hữu trải nghiệm; backend chuẩn hoá/phân phối, KHÔNG crop 9:16.** | Mobile luôn export 1080×1920; feed render khung 9:16 + `contentFit="cover"`. Không yêu cầu backend trả `width/height`; không gửi metadata đó khi tạo post. |
 | P3 | Upload **thẳng Stream** (init → PUT → notify → poll), phát **HLS**. | Bỏ multipart 100MB, bỏ MP4 + Range, bỏ "server không transcode". |
 | P4 | Không auto-retry upload byte lớn; Retry là hành động user. | `PUT` fail → giữ draft; nếu `uploadUrl` hết hạn thì init lại. |
@@ -130,23 +140,27 @@ Quyết định: **không giữ song song code path cũ**. P0–P4 thay thế c�
 | P6 | URL hết hạn = refetch post, không tự gia hạn token. | Chỉ `entities/post/cache.ts` invalidate query; không nối chuỗi token. |
 | P7 | Product là video dọc: mọi video post render **9:16**. | Bỏ phụ thuộc `Post.video.width/height`; legacy không có displayUrl → fallback sạch. |
 | P8 | Mobile **không** gọi `attach`, không gọi `resolve-urls`. | Attach do Content backend làm khi tạo/publish post. |
+| P9 | Idempotency dùng **`clientRequestId`** trong body (không dùng header `Idempotency-Key`). | Backend unique `(actorId, clientRequestId)`; retry cùng key trả post cũ `changed=false`. |
+| P10 | Feed item = **`PostResponseDto`**, không có `author`. | Mobile resolve author qua `GET /api/users/{actorId}` + cache; không mở batch endpoint ở v1. |
 
 ---
 
-## 3. Backend gaps phải chốt (không tự bịa contract)
+## 3. Backend gaps đã đóng (final — không còn open question)
 
-| # | Gap | Ảnh hưởng | Đề xuất chốt | Chặn PR |
-|---|---|---|---|---|
-| G1 | Chưa có cover do user chọn trong `CreatePostRequestDto`/`PostResponseDto` | Không thể "user chọn cover" theo P1 | Thêm optional `coverMediaId: UUID` vào create post; Content validate ownership + kind IMAGE, truyền sang Media; Media lưu `thumbnail_media_id`; `displayUrl.thumbnailUrl` của video = cover nếu có, ngược lại Stream thumbnail. Alternative: `POST /api/media/{videoId}/thumbnail { imageMediaId }`. Chọn 1 và ghi vào openapi | P4 |
-| G2 | `PostResponseDto.media[]` không có `status`; feed item chưa có schema; không có `author`/`likedByMe` | Không phân biệt PROCESSING vs FAILED; feed parse không chắc | Thêm `status` (và `visibility`) vào media item, hoặc `displayUrl` mang `status`; cung cấp sample JSON feed PUBLIC/RESTRICTED/PROCESSING/FAILED; xác nhận item có `author` hay client phải gọi user | P3 |
-| G3 | Không rõ 403 hết hạn signed URL vs 403 không quyền; route refresh | Không biết khi nào refetch | Backend trả code riêng cho URL hết hạn, hoặc chỉ dùng `expiresAt` phía client + `onError` → refetch 1 lần | P3 |
-| G4 | Segment HLS con có cần token riêng không | Nếu có, player lỗi giữa chừng | Xác nhận manifest-only; nếu segment cần token thì dùng chung `onError → refresh` | P3 |
-| G5 | `schoolId` bắt buộc khi tạo post; app chưa chắc có | Không publish được | Xác nhận `GET /users/me` (hoặc session) trả `schoolId`; nếu không, bổ sung trường/session claim | P2 |
-| G6 | Path + envelope khác code mobile | Mọi call fail | P0 đổi `endpoints.ts` sang path `/api/...`, unwrap `data`; mock trả envelope | P0 |
-| G7 | `Idempotency-Key` cho create post không có trong openapi | Retry sau timeout có thể duplicate | Xác nhận có/không. Nếu không: **không auto-retry** create post; khi timeout, refetch feed/own posts để kiểm tra trước khi cho user bấm lại | P2 |
-| G8 | 429 `Retry-After` không có trong contract | UX rate limit | Xác nhận header; nếu không, hiển thị thời gian chờ cố định + disable Post | P1 |
+Nguồn: `backend-university/schedule/refactor/video-contract-gaps-plan.md` (R0). Mobile chỉ cần bám bảng dưới.
 
-**Nguyên tắc:** gap chưa chốt thì không code phần phụ thuộc; default an toàn (không cover = Stream thumbnail; null displayUrl = "đang xử lý/không khả dụng"; không retry create post).
+| # | Backend đã chốt | Mobile làm gì |
+|---|---|---|
+| G1 | `coverMediaId` optional trong create post; Media lưu `thumbnail_media_id`; cover mặc định Stream; cover RESTRICTED TTL 6h; v1 chỉ USER, đúng 1 media | P4: upload ảnh (presign→PUT→confirm) chỉ khi user chọn; gửi `coverMediaId`; bỏ qua được |
+| G2 | `PostResponseDto.media[]` có `status`/`visibility` (nullable) + `displayUrl`; feed item = `PostResponseDto`; **không author** | P0/P3: parse status/visibility; author resolve qua `/users/{actorId}` |
+| G3 | Không thêm error code; client dùng `expiresAt` + 1 lần refetch khi player lỗi | P3: `isVideoUrlExpired` + Retry thủ công, không auto-loop |
+| G4 | Token trên manifest bao segment; verify staging | P5: verify RESTRICTED HLS trên device |
+| G5 | `schoolId` optional; backend derive `USER` qua Academic | P2: **không gửi** `schoolId` |
+| G6 | Path `/api/...`, envelope `{data}`, `PostResponseDto` mapping | P0: sửa `endpoints.ts`, unwrap `data`, parse post/feed |
+| G7 | `clientRequestId` optional trong body; unique `(actorId, clientRequestId)`; replay `changed=false` | P2: gửi `draft.clientPostId`; retry cùng key |
+| G8 | 429 có `metadata.retryAfterSeconds` + header `Retry-After` | P1: hiển thị thời gian chờ, disable Post |
+
+**Nguyên tắc:** không còn gap chưa chốt. Nếu staging phát hiện lệch, dừng code, cập nhật backend plan/spec trước — không tự bịa contract.
 
 ---
 
@@ -172,10 +186,12 @@ export type ImageDisplayUrl =
 
 export type PostMedia =
   | { kind: "image"; mediaId: string; displayUrl: ImageDisplayUrl | null;
+      status: MediaStatus | null; visibility: "PUBLIC" | "RESTRICTED" | null;
       /** derived for existing image UI */ url: string | null }
   | { kind: "video"; mediaId: string; displayUrl: VideoDisplayUrl | null;
-      status: MediaStatus; playbackUrl: string | null;
-      thumbnailUrl: string | null; expiresAt: string | null };
+      status: MediaStatus | null; visibility: "PUBLIC" | "RESTRICTED" | null;
+      playbackUrl: string | null; thumbnailUrl: string | null;
+      expiresAt: string | null };
 
 export type Post = {
   id: string;
@@ -204,8 +220,11 @@ export type Post = {
   - `reactionCount` → `likeCount`
   - `likedByMe` default `false`
   - bỏ `video` khỏi schema
-- Feed item: chốt theo sample G2; nếu item có `author`, giữ `{ post, author }`; nếu không, feed phải hydrate user qua `queryKeys.user`.
-- Hỏng 1 media → degrade media đó, **không** làm mất cả post (khác rule cũ), vì PROCESSING/FAILED là trạng thái hợp lệ.
+- **Feed item = `PostResponseDto`** (không wrapper `{ post, author }`). `parseFeedWireItem` → `parsePost(item)`; bỏ `FeedWireItem.author`.
+- Author: `usePostAuthor(authorId)` đổi từ "chỉ đọc cache" sang **fetch `GET /api/users/{actorId}`** (structural, không import entity user), cache theo `queryKeys.user`. Không có batch endpoint v1.
+- `PostAuthor` định nghĩa local `{ id, handle, displayName, avatarUrl }` (không lấy từ `FeedWireItem` sau khi bỏ wrapper).
+- Hỏng 1 media → degrade media đó, **không** làm mất cả post, vì PROCESSING/FAILED hợp lệ; `status/visibility` null khi Media outage.
+- `likedByMe`: backend không trả; giữ `false` (ngoài phạm vi video, xử lý ở plan reactions).
 
 ---
 
@@ -241,12 +260,13 @@ exporting
 2. **Cover (optional P1):**
    - User không chọn → bỏ qua hoàn toàn; backend dùng Stream thumbnail.
    - User chọn → `PMT image`:
-     - `POST /api/media/images/presign { mimeType:"image/jpeg", ownerType:"USER", ownerId, schoolId }`
+     - `POST /api/media/images/presign { mimeType:"image/jpeg", ownerType:"USER", ownerId }` (không gửi `schoolId`)
      - `PUT uploadUrl` + `headers`
      - `POST /api/media/{id}/confirm`
      - giữ `coverMediaId`.
-3. **Init video:** `POST /api/media/videos/init { mimeType:"video/mp4", schoolId }`.
-   - 429 → `RATE_LIMITED`, không auto-retry.
+   - v1 cover chỉ cho `USER` + đúng 1 media; không hỗ trợ PAGE.
+3. **Init video:** `POST /api/media/videos/init { mimeType:"video/mp4" }` (không gửi `schoolId`).
+   - 429 → `RATE_LIMITED`; đọc `metadata.retryAfterSeconds`/`Retry-After` để hiển thị; không auto-retry.
    - Lưu `{ mediaId, uploadUrl, expiresAt }` vào draft (resume được).
 4. **Upload bytes:** `PUT uploadUrl` với `exportPath`.
    - Dùng API upload của `expo-file-system` SDK 57 (verify docs trước khi code; ưu tiên API có progress + `PUT`).
@@ -264,19 +284,20 @@ exporting
    {
      "ownerType": "USER",
      "ownerId": "<session userId>",
-     "schoolId": "<session schoolId>",
      "visibilityScope": "PUBLIC",
      "visibilityRefId": null,
      "content": "<caption or null>",
      "mediaIds": ["<videoMediaId>"],
      "coverMediaId": "<coverMediaId | omitted>",
+     "clientRequestId": "<draft.clientPostId>",
      "poll": null,
      "publishImmediately": true
    }
    ```
-   - `coverMediaId` chỉ gửi khi G1 đã có trong contract.
+   - **Không gửi `schoolId`**; backend derive cho USER.
+   - `coverMediaId`: chỉ gửi khi user chọn cover; bỏ qua = Stream thumbnail.
+   - **Luôn gửi `clientRequestId`** = `draft.clientPostId` (thay cho `Idempotency-Key`).
    - Không gửi `body/video/durationMs/width/height/hasAudio`.
-   - Không gửi `Idempotency-Key` trừ khi G7 xác nhận.
 8. **Hydrate:** response `{ postId }` → `GET /api/content/posts/{postId}` → `parsePost` → `addCreatedPost`.
    - Nếu hydrate fail: vẫn coi publish thành công (post đã tạo); invalidate feed và hiện post sau.
 9. **Thành công:** xóa draft + export + cover local; đóng modal; feed cập nhật canonical cache.
@@ -292,8 +313,8 @@ exporting
 | Notify fail | gọi lại notify cùng `mediaId` |
 | Poll timeout | poll tiếp; không upload lại |
 | `FAILED` encode | init mới (user sửa/trim nếu VIDEO_TOO_LONG) |
-| Create post fail 5xx/network | Retry create post với cùng `mediaId`; **không** upload lại |
-| Create post timeout khi chưa rõ kết quả | G7: refetch feed/own posts kiểm tra trước khi cho bấm lại |
+| Create post fail 5xx/network | Retry create post với cùng `mediaId` + cùng `clientRequestId`; **không** upload lại |
+| Create post timeout khi chưa rõ kết quả | Retry cùng `clientRequestId`; backend trả post cũ (`changed=false`) nếu đã tạo |
 
 ---
 
@@ -320,13 +341,15 @@ exporting
 | `displayUrl=null` ở feed người khác | Ẩn khung video, giữ body/like |
 | Player error | Nút Retry (`video-retry-<id>`) |
 
-- Vì G2 chưa chốt, nếu backend không trả `status`: coi `displayUrl=null` là trạng thái gộp "processing hoặc không khả dụng"; không phân biệt FAILED.
+- `status`/`visibility` có thể `null` khi Media outage: coi `displayUrl=null` là trạng thái gộp "processing hoặc không khả dụng"; không crash.
+- `status=FAILED` chỉ hiện nút re-upload khi là bài của viewer (`isOwnUpload`); bài người khác chỉ lỗi gọn.
 
 ### 6.3 Signed URL hết hạn
 
 - `isVideoUrlExpired(post, skewMs=5m)`: chỉ true với `kind=video-restricted` có `expiresAt`.
 - Trước khi phát nếu hết hạn: `refreshPostVideo(qc, postId)` → `invalidateQueries(queryKeys.post(postId))` → `fetchPost` lấy URL mới.
 - `onError` (403/segment) → hiện Retry; tap mới refetch (không auto-loop).
+- Manifest token bao segment (G4); không code segment token riêng. Verify staging P5.
 - Cấm tự gia hạn token; cấm gọi Media trực tiếp.
 
 ### 6.4 Bảo mật log
@@ -345,12 +368,18 @@ exporting
 P0 — Contract alignment
   SỬA src/shared/api/endpoints.ts              # /api/media/*, /api/content/posts, /api/feed/*
   SỬA src/shared/api/client.ts                 # unwrap envelope {data} (helper dùng chung)
-  SỬA src/entities/post/model.ts               # PostMedia union, bỏ Post.video
+  SỬA src/entities/post/model.ts               # PostMedia union, bỏ Post.video + FeedWireItem.author
   SỬA src/entities/post/video.ts               # thay metadata bằng displayUrl types/helpers
-  SỬA src/entities/post/schema.ts              # PostResponseDto mapping + media displayUrl union
-  SỬA src/entities/post/__fixtures__.ts        # fixtures backend-shaped
+  SỬA src/entities/post/schema.ts              # PostResponseDto mapping + media displayUrl/status/visibility
+  SỬA src/entities/post/api.ts                 # feed/user-posts parse PostResponseDto; bỏ parseFeedWireItem
+  SỬA src/entities/post/cache.ts               # bỏ hydrateFeedItem author; hydrate post-only
+  SỬA src/entities/post/queries.ts             # usePostAuthor fetch /users/{actorId}; useUserPosts post-only
+  SỬA src/entities/post/__fixtures__.ts        # fixtures backend-shaped, không author wrapper
+  SỬA src/features/feed/queries/use-home-feed.ts # parsePost(item) thay parseFeedWireItem
+  SỬA src/features/feed/queries/__tests__/use-home-feed.test.tsx
+  SỬA src/entities/post/__tests__/user-posts.test.tsx
   SỬA src/shared/api/mock-handlers.ts          # media init/notify/poll, post {postId}, feed displayUrl
-  XÓA type/logic Post.video + createVideoPostInputSchema cũ
+  XÓA type/logic Post.video + createVideoPostInputSchema cũ + FeedWireItem.author
 
 P1 — Upload media client
   SỬA src/shared/media/upload.ts               # xóa uploadVideoMedia multipart; thêm:
@@ -380,10 +409,10 @@ P3 — Feed playback
   TẠO src/entities/post/__tests__/video-backend.test.ts
   SỬA src/entities/post/ui/__tests__/post-video.test.tsx
 
-P4 — Cover optional (sau G1)
+P4 — Cover optional (contract đã có)
   SỬA src/features/video-composer/components/trim-step.tsx / publish-step.tsx
   SỬA src/features/video-composer/api/publish.ts
-  SỬA src/entities/post/schema.ts               # coverMediaId optional (khi contract có)
+  SỬA src/entities/post/schema.ts               # coverMediaId optional (USER, 1 media)
   SỬA mock + tests
 
 P5 — Staging/device/e2e
@@ -410,10 +439,11 @@ P5 — Staging/device/e2e
 **Việc**
 1. `endpoints.ts` dùng path `/api/...`; xóa `/uploads`.
 2. Helper `unwrapData<T>(payload)`; mọi entity API dùng.
-3. `PostMedia` union + schema `displayUrl`; bỏ `Post.video`.
-4. Fixtures: 1 PUBLIC READY, 1 RESTRICTED READY (`expiresAt` +6h), 1 PROCESSING (`displayUrl:null`), 1 FAILED (nếu G2 có status), ảnh giữ nguyên.
-5. Mock: `/api/media/videos/init`, `notify-uploaded`, `/api/media/{id}`, `/api/content/posts` trả `{postId}`, feed displayUrl.
-6. Chốt degrade: 1 media hỏng không làm mất cả post.
+3. `PostMedia` union + schema `displayUrl/status/visibility`; bỏ `Post.video`.
+4. Feed/user-posts: item = `PostResponseDto`; bỏ wrapper `{post, author}`; `usePostAuthor` fetch `/users/{actorId}` và cache.
+5. Fixtures: 1 PUBLIC READY, 1 RESTRICTED READY (`expiresAt` +6h), 1 PROCESSING (`displayUrl:null`), 1 FAILED (`status=FAILED`), ảnh giữ nguyên; **không** author wrapper.
+6. Mock: `/api/media/videos/init`, `notify-uploaded`, `/api/media/{id}`, `/api/content/posts` trả `{postId}`, feed displayUrl.
+7. Chốt degrade: 1 media hỏng không làm mất cả post; `status/visibility=null` khi outage.
 
 **Gate:** parse PUBLIC/RESTRICTED/PROCESSING/FAILED/null đúng; ảnh cũ không vỡ; `pnpm typecheck/lint/test` xanh.
 
@@ -435,10 +465,10 @@ P5 — Staging/device/e2e
 **Mục tiêu:** tạo post đúng contract, hydrate đúng, retry không upload lại.
 
 **Việc**
-1. Orchestration theo §5; cover optional (nếu G1 chưa có thì luôn bỏ qua cover).
-2. `ownerType/ownerId/schoolId/visibilityScope/content/mediaIds/publishImmediately` (§1.4).
+1. Orchestration theo §5; cover optional (USER, đúng 1 media).
+2. `ownerType/ownerId/visibilityScope/content/mediaIds/publishImmediately` + optional `coverMediaId` + **`clientRequestId`**; **không gửi `schoolId`** (§1.4).
 3. Response `{postId}` → fetchPost → `addCreatedPost`.
-4. Retry rules §5.3; G7 idempotency default = không auto-retry create.
+4. Retry rules §5.3; retry create post cùng `clientRequestId` (idempotent); không auto-retry upload.
 5. Progress UI + background abort + resume draft.
 6. Không gọi attach.
 
@@ -457,15 +487,16 @@ P5 — Staging/device/e2e
 
 **Gate:** dev-client phát PUBLIC + RESTRICTED; force-expire → Retry → URL mới; PROCESSING/FAILED/null không vỡ list.
 
-### P4 — Cover optional (sau G1)
+### P4 — Cover optional (contract đã có)
 
 **Mục tiêu:** default system cover; user chọn frame là tuỳ chọn.
 
 **Việc**
 1. Trim/Publish: "Use system frame" default; "Choose cover" mở sheet; bỏ chọn được.
-2. Chọn → presign/PUT/confirm ảnh; gửi `coverMediaId` khi tạo post.
+2. Chọn → presign/PUT/confirm ảnh; gửi `coverMediaId` khi tạo post (chỉ USER, đúng 1 media).
 3. Không chọn → không upload ảnh, không gửi field.
-4. Feed/Post hiển thị thumbnail đúng (cover nếu có).
+4. Feed/Post hiển thị thumbnail đúng (cover nếu có, TTL 6h khi RESTRICTED).
+5. Không bắt buộc chọn; không tăng friction.
 
 **Gate:** publish không chọn cover vẫn thành công; chọn cover → thumbnail = frame đã chọn; không tăng friction (không bắt buộc bước).
 
@@ -474,11 +505,12 @@ P5 — Staging/device/e2e
 **Mục tiêu:** verify backend thật; xóa tàn dư contract cũ.
 
 **Việc**
-1. Staging PUBLIC + RESTRICTED; sample feed thật khớp G2.
+1. Staging PUBLIC + RESTRICTED; sample feed thật khớp `PostResponseDto` + `status/visibility` (G2).
 2. Device: iOS + Android dev-client; mạng thật; upload 60s.
 3. E2E mock full flow; kill/resume ở init/PUT/notify/poll/post.
-4. `rg "/uploads|Range|video/mp4.*Range|Post.video" src` → 0 (trừ comment lịch sử).
-5. Cập nhật `docs/spec/video-composer.md` theo plan (một PR docs riêng).
+4. `rg "/uploads|Range|video/mp4.*Range|Post.video|Idempotency-Key" src` → 0 (trừ comment lịch sử).
+5. Verify HLS segment (G4) + 403/expiry (G3) trên staging; ghi kết quả.
+6. Cập nhật `docs/spec/video-composer.md` theo plan (một PR docs riêng).
 
 **Gate:** DoD §9; không còn code path cũ.
 
@@ -507,26 +539,33 @@ P5 — Staging/device/e2e
 
 ### 9.4 DoD
 - [ ] P0–P4 merge; không còn `uploadVideoMedia` multipart/`/uploads`.
-- [ ] Publish dùng đúng `POST /api/content/posts` + hydrate `{postId}`.
-- [ ] Feed parse `displayUrl`, HLS PUBLIC/RESTRICTED, refresh khi hết hạn.
+- [ ] Publish dùng đúng `POST /api/content/posts` + hydrate `{postId}`; **không gửi `schoolId`**, gửi `clientRequestId`.
+- [ ] Retry create post cùng `clientRequestId` không tạo duplicate.
+- [ ] Feed parse `PostResponseDto` + `media[].displayUrl/status/visibility`; author resolve qua `/users/{actorId}`.
+- [ ] HLS PUBLIC/RESTRICTED, `isVideoUrlExpired` + refresh khi hết hạn; không auto-loop.
 - [ ] `displayUrl=null`/PROCESSING/FAILED có UI; không crash list.
-- [ ] Cover: bỏ qua được (default system), chọn được nếu G1 xong.
-- [ ] Mobile không gọi attach/internal; không gửi `video`/`width/height/durationMs/hasAudio`.
+- [ ] Cover: bỏ qua được (default system), chọn được (USER, 1 media); TTL thumbnail 6h khi RESTRICTED.
+- [ ] Mobile không gọi attach/internal; không gửi `video`/`schoolId`/`width/height/durationMs/hasAudio`/`Idempotency-Key`.
 - [ ] Log/Sentry sạch signed query; `stream_uid` = 0.
 - [ ] `pnpm typecheck`, `pnpm lint`, `pnpm lint:boundaries`, `pnpm check:tokens`, `pnpm test -- --ci`, `pnpm contract:verify` xanh.
 - [ ] Spec `docs/spec/video-composer.md` được cập nhật (PR docs riêng), đặc biệt §0.2, §11, §12.
+- [ ] §10 xác nhận không còn gap mobile.
 
 ---
 
-## 10. Open questions (theo dõi trong PR, không chặn P0/P1)
+## 10. Gap mobile đã đóng (không còn open question)
 
-1. G1 — cover field: chốt `coverMediaId` hay endpoint riêng; schema thumbnail override.
-2. G2 — sample feed/post JSON thật (PUBLIC/RESTRICTED/PROCESSING/FAILED) + item có `author` không.
-3. G3 — mã 403 phân biệt URL hết hạn vs không quyền.
-4. G4 — HLS segment có cần token riêng.
-5. G5 — nguồn `schoolId` trong session/`GET /users/me`.
-6. G6 — xác nhận không có proxy rewrite path/envelope.
-7. G7 — idempotency create post.
-8. G8 — `Retry-After` cho 429.
-9. `likedByMe` — backend không trả; giữ `false` ở P0, xử lý ở plan reactions (ngoài video).
-10. Thời gian PROCESSING tối đa thực tế để chọn timeout poll (mặc định 5 phút).
+| # | Chốt cuối | Mobile action |
+|---|---|---|
+| G1 | Cover optional; default Stream; USER + 1 media; TTL 6h khi RESTRICTED | P4 |
+| G2 | `PostResponseDto` + `status/visibility` nullable; feed item không author | P0/P3 + `usePostAuthor` fetch |
+| G3 | Không error code; dùng `expiresAt` + Retry 1 lần | P3 |
+| G4 | Manifest token bao segment | P5 verify |
+| G5 | `schoolId` optional; backend derive USER | P2 bỏ `schoolId` |
+| G6 | Path `/api/...`, envelope `{data}` | P0 |
+| G7 | `clientRequestId` trong body; replay same key | P2 |
+| G8 | 429 `metadata.retryAfterSeconds` + `Retry-After` | P1 |
+| P9 | `likedByMe` ngoài phạm vi video | giữ `false`; plan reactions riêng |
+| P10 | PROCESSING timeout | 5 phút (poll 2→3→5s); có thể chỉnh khi staging |
+
+**Không còn điểm chặn ở mobile-app.** Nếu staging lệch contract, dừng P5, cập nhật backend plan/spec rồi mới sửa mobile.
