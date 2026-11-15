@@ -10,7 +10,15 @@
       "developmentClient": true,
       "distribution": "internal",
       "environment": "development",
-      "env": { "APP_VARIANT": "development" },
+      // Dev-only: build arm64-v8a only (real devices). Cuts ~3/4 of the
+      // NDK/CMake workload (Dawn/Skia/video-bridge x4 ABIs) so the default
+      // EAS worker does not OOM. Gradle maps ORG_GRADLE_PROJECT_* env vars
+      // to project properties, overriding reactNativeArchitectures in
+      // gradle.properties. preview/production keep all ABIs.
+      "env": {
+        "APP_VARIANT": "development",
+        "ORG_GRADLE_PROJECT_reactNativeArchitectures": "arm64-v8a"
+      },
       "ios": { "simulator": true }
     },
     "development-device": {
