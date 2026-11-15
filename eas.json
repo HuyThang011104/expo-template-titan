@@ -10,11 +10,9 @@
       "developmentClient": true,
       "distribution": "internal",
       // Dawn/Skia/WebGPU native graph OOMs the default medium worker
-      // (4 vCPU/16GB) even single-ABI. Large = 8 vCPU/32GB, but it needs a
-      // Production/Enterprise/On-Demand plan — the free plan rejects the
-      // build at submit time. Re-enable when upgraded; meanwhile the arm64
-      // filter below plus plugins/with-build-memory keep medium alive.
-      // "resourceClass": "large",
+      // (4 vCPU/16GB) even single-ABI + capped parallelism. Requires a
+      // Production/Enterprise/On-Demand plan (free plan rejects large).
+      "resourceClass": "large",
       "environment": "development",
       // Dev-only: build arm64-v8a only (real devices). Cuts ~3/4 of the
       // NDK/CMake workload (Dawn/Skia/video-bridge x4 ABIs) so the default

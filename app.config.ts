@@ -114,9 +114,6 @@ const config: ExpoConfig = {
     "@sentry/react-native/expo",
     "./plugins/with-titan-permissions",
     "./plugins/with-video-composer",
-    // Cap Gradle workers so Dawn/Skia native builds fit in the free-tier
-    // EAS worker (see plugins/with-build-memory.js).
-    "./plugins/with-build-memory",
   ],
   experiments: {
     typedRoutes: true,
