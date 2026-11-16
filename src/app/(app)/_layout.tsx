@@ -1,88 +1,64 @@
-import { router, useSegments, type ErrorBoundaryProps } from "expo-router";
-import { TabList, TabSlot, TabTrigger, Tabs } from "expo-router/ui";
+import { useSegments, type ErrorBoundaryProps } from "expo-router";
+import { NativeTabs } from "expo-router/unstable-native-tabs";
 import { useEffect } from "react";
 
 import { useInbox } from "@/features/inbox";
-import { hrefs } from "@/shared/navigation/hrefs";
 import { captureError } from "@/shared/observability";
 import { ErrorScreen } from "@/shared/ui";
-import { GlassTabBar } from "@/shared/ui/navigation/glass-tab-bar";
-import type { GlassTabItem } from "@/shared/ui/navigation/glass-tab-bar.types";
-import { GlassTabButton } from "@/shared/ui/navigation/glass-tab-button";
-import { TabBarInsetProvider } from "@/shared/ui/navigation/tab-bar-inset";
-import { shouldShowTabBar } from "@/shared/ui/navigation/tab-bar-utils";
 
-const TABS = [
-  {
-    name: "home",
-    href: "/(app)/(home)",
-    segment: "(home)",
-    label: "Home",
-    icon: "home",
-  },
-  {
-    name: "search",
-    href: "/(app)/(search)",
-    segment: "(search)",
-    label: "Search",
-    icon: "search",
-  },
-  {
-    name: "inbox",
-    href: "/(app)/(inbox)",
-    segment: "(inbox)",
-    label: "Inbox",
-    icon: "inbox",
-  },
-  {
-    name: "profile",
-    href: "/(app)/(profile)",
-    segment: "(profile)",
-    label: "Profile",
-    icon: "profile",
-  },
-] as const satisfies readonly GlassTabItem[];
+const TAB_ROOTS = new Set(["(home)", "(reels)", "(inbox)", "(profile)"]);
+
+function shouldShowTabBar(segments: readonly string[]): boolean {
+  const tabIndex = segments.findIndex((segment) => TAB_ROOTS.has(segment));
+  return tabIndex !== -1 && segments.length === tabIndex + 1;
+}
 
 /**
- * Headless tabs with the glass tab bar. The bar renders on the four root
- * routes and hides on nested routes (chat detail, create). Create is a
- * button, not a trigger: it opens the Create menu sheet (VC1.2), which then
- * routes to the photo/text composer or the video composer. The inbox badge
- * reads the same entity-backed count as the Inbox screen; the whole layout
- * unmounts on logout, so no fetch happens without a session.
+ * Native bottom tabs (iOS 26 Liquid Glass automatic).
+ * 4 visible triggers: Home / Reels / Inbox / Profile.
+ * Search lives in the Home stack (header action only, no tab).
  */
 export default function AppTabsLayout() {
   const segments = useSegments();
-  const inboxCount = useInbox().unreadCount;
+  const { unreadCount } = useInbox();
   const showBar = shouldShowTabBar(segments as readonly string[]);
 
   return (
-    <TabBarInsetProvider enabled={showBar}>
-      <Tabs>
-        <TabSlot style={{ flex: 1 }} />
-        <TabList asChild>
-          <GlassTabBar
-            items={TABS}
-            hidden={!showBar}
-            onCreate={() => router.push(hrefs.createMenu())}
-          >
-            {TABS.map((item) => (
-              <TabTrigger
-                key={item.name}
-                name={item.name}
-                href={item.href}
-                asChild
-              >
-                <GlassTabButton
-                  item={item}
-                  badge={item.name === "inbox" ? inboxCount : undefined}
-                />
-              </TabTrigger>
-            ))}
-          </GlassTabBar>
-        </TabList>
-      </Tabs>
-    </TabBarInsetProvider>
+    <NativeTabs hidden={!showBar} minimizeBehavior="onScrollDown">
+      <NativeTabs.Trigger name="(home)">
+        <NativeTabs.Trigger.Label>Home</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Icon
+          sf={{ default: "house", selected: "house.fill" }}
+          md={{ default: "home", selected: "home_filled" }}
+        />
+      </NativeTabs.Trigger>
+      <NativeTabs.Trigger name="(reels)">
+        <NativeTabs.Trigger.Label>Reels</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Icon
+          sf={{ default: "film", selected: "film.fill" }}
+          md={{ default: "movie", selected: "movie" }}
+        />
+      </NativeTabs.Trigger>
+      <NativeTabs.Trigger name="(inbox)">
+        <NativeTabs.Trigger.Label>Inbox</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Icon
+          sf={{ default: "tray", selected: "tray.fill" }}
+          md="inbox"
+        />
+        {unreadCount > 0 ? (
+          <NativeTabs.Trigger.Badge>
+            {unreadCount > 99 ? "99+" : `${unreadCount}`}
+          </NativeTabs.Trigger.Badge>
+        ) : null}
+      </NativeTabs.Trigger>
+      <NativeTabs.Trigger name="(profile)">
+        <NativeTabs.Trigger.Label>Profile</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Icon
+          sf={{ default: "person", selected: "person.fill" }}
+          md="person"
+        />
+      </NativeTabs.Trigger>
+    </NativeTabs>
   );
 }
 

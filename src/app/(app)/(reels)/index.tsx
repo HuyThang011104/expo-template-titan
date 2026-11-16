@@ -1,3 +1,3 @@
 // Thin route: re-exports the feature screen.
 // No fetch hooks, no atomic UI here.
-export { SearchScreen as default } from "@/features/search";
+export { ReelsScreen as default } from "@/features/reels";

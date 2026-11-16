@@ -2,7 +2,6 @@ import type { ReactNode } from "react";
 import { ScrollView, StyleSheet, type StyleProp, type ViewStyle } from "react-native";
 import { SafeAreaView, type Edge } from "react-native-safe-area-context";
 
-import { useTabBarInset } from "./navigation/tab-bar-inset";
 import { useTheme } from "./theme/use-theme";
 
 export type ScreenProps = {
@@ -36,7 +35,6 @@ export function Screen({
   testID,
 }: ScreenProps) {
   const theme = useTheme();
-  const inset = useTabBarInset();
   const background = { backgroundColor: theme.color.background };
   const resolvedEdges = edges ?? (header ? HEADER_EDGES : FULL_EDGES);
 
@@ -48,7 +46,7 @@ export function Screen({
         testID={testID}
       >
         <ScrollView
-          contentContainerStyle={[styles.grow, { paddingBottom: inset }]}
+          contentContainerStyle={styles.grow}
         >
           {children}
         </ScrollView>

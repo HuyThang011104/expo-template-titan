@@ -13,8 +13,6 @@ import type { ComponentType, ReactElement, Ref } from "react";
 import { StyleSheet, type StyleProp, type ViewStyle } from "react-native";
 import Animated from "react-native-reanimated";
 
-import { useTabBarInset } from "./navigation/tab-bar-inset";
-
 export type AppListProps<T> = {
   /** Imperative handle for screen-owned scroll resets (PF4.3). */
   ref?: Ref<FlashListRef<T>>;
@@ -50,7 +48,6 @@ type AppListBaseProps<T> = AppListProps<T> & {
 };
 
 function AppListBase<T>({ List, ...props }: AppListBaseProps<T>) {
-  const inset = useTabBarInset();
   const {
     ref,
     data,
@@ -90,11 +87,7 @@ function AppListBase<T>({ List, ...props }: AppListBaseProps<T>) {
       ListEmptyComponent={ListEmptyComponent}
       ListHeaderComponent={ListHeaderComponent}
       ListFooterComponent={ListFooterComponent}
-      contentContainerStyle={[
-        styles.content,
-        contentContainerStyle,
-        { paddingBottom: inset },
-      ]}
+      contentContainerStyle={[styles.content, contentContainerStyle]}
       testID={testID}
     />
   );

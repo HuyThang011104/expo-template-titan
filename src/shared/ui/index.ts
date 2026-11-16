@@ -76,10 +76,6 @@ export {
   type TextAreaProps,
 } from "./components";
 export { ErrorScreen, type ErrorScreenProps } from "./error-screen";
-export {
-  TabBarInsetProvider,
-  useTabBarInset,
-} from "./navigation/tab-bar-inset";
 export { ExternalLink } from "./external-link";
 export { Icon, iconMap, iconNames, type IconName, type IconProps } from "./icons";
 export { AppAnimatedList, AppList, type AppListProps } from "./list";
