@@ -48,8 +48,8 @@ public class MediaPipelineModule: Module {
            extensionKey: kCMFormatDescriptionExtension_TransferFunction as CFString
          ) as? String {
         let hdrTransfers = [
-          kCMFormatDescriptionTransferFunction_SMPTE_ST2084 as String,
-          kCMFormatDescriptionTransferFunction_HLG as String,
+          kCMFormatDescriptionTransferFunction_SMPTE_ST_2084_PQ as String,
+          kCMFormatDescriptionTransferFunction_ITU_R_2100_HLG as String,
         ]
         isHdr = hdrTransfers.contains(transfer)
       }
