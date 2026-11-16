@@ -81,6 +81,7 @@
     "ios": "expo run:ios",
     "eas:android:dev": "eas build --platform android --profile development",
     "eas:ios:dev": "eas build --platform ios --profile development-device",
+    "eas:ios:sim": "eas build --platform ios --profile development",
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
     "lint": "expo lint",

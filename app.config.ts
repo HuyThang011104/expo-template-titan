@@ -43,6 +43,9 @@ const config: ExpoConfig = {
     icon: "./assets/expo.icon",
     bundleIdentifier: BUNDLE_IDS[variant],
     supportsTablet: false,
+    // Export compliance: only HTTPS/TLS and OS crypto (SecureStore). Set so the
+    // ITSAppUsesNonExemptEncryption prompt never blocks a build/submission.
+    config: { usesNonExemptEncryption: false },
     // Staging universal link. This config owns associatedDomains; the plugin only dedupes.
     associatedDomains: ["applinks:titan.example"],
   },
