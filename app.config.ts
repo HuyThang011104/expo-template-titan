@@ -113,7 +113,11 @@ const config: ExpoConfig = {
         barcodeScannerEnabled: false,
       },
     ],
-    // Sentry sourcemaps + native init. Org/project/token come from build env; missing token only skips upload.
+    // Sentry sourcemaps + native init. A missing SENTRY_AUTH_TOKEN does NOT
+    // skip upload — the Xcode bundle phase fails the build. Simulator/dev
+    // profiles opt out via SENTRY_DISABLE_AUTO_UPLOAD=true in eas.json.
+    // To get symbolicated releases on preview/production, pass
+    // { organization, project } here and set SENTRY_AUTH_TOKEN as an EAS secret.
     "@sentry/react-native/expo",
     "./plugins/with-titan-permissions",
     "./plugins/with-video-composer",

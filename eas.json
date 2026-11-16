@@ -21,7 +21,14 @@
       // gradle.properties. preview/production keep all ABIs.
       "env": {
         "APP_VARIANT": "development",
-        "ORG_GRADLE_PROJECT_reactNativeArchitectures": "arm64-v8a"
+        "ORG_GRADLE_PROJECT_reactNativeArchitectures": "arm64-v8a",
+        // Sentry's Xcode "Bundle React Native code and images" phase cannot
+        // resolve @sentry/cli under pnpm's isolated node_modules and fails
+        // the build when no SENTRY_AUTH_TOKEN is set. Dev simulator builds
+        // load JS from Metro — no sourcemap upload needed. Re-enable (with
+        // org/project/token secrets) only on profiles you want symbolicated
+        // in Sentry (preview/production).
+        "SENTRY_DISABLE_AUTO_UPLOAD": "true"
       },
       "ios": { "simulator": true }
     },
@@ -33,7 +40,8 @@
       "withoutCredentials": true,
       "ios": { "simulator": true },
       "android": { "buildType": "apk" },
-      "env": { "EXPO_PUBLIC_API_MOCK": "true" }
+      // Same Sentry reason as `development`: simulator build, no upload needed.
+      "env": { "EXPO_PUBLIC_API_MOCK": "true", "SENTRY_DISABLE_AUTO_UPLOAD": "true" }
     },
     "preview": {
       "distribution": "internal",
