@@ -18,13 +18,17 @@ export default function SettingsLayout() {
 
   return (
     <Stack>
-      <Stack.Screen name="index" options={headerOptions(theme, { title: "Settings" })} />
+      <Stack.Screen
+        name="index"
+        options={headerOptions(theme, { title: "Settings", large: true })}
+      />
       <Stack.Screen
         name="notifications"
         options={headerOptions(theme, { title: "Notifications" })}
       />
       <Stack.Screen name="privacy" options={headerOptions(theme, { title: "Privacy" })} />
-      <Stack.Screen name="account" options={headerOptions(theme, { title: "Account" })} />
+      {/* Account owns a nested stack (S2); hide the parent header to avoid doubling. */}
+      <Stack.Screen name="account" options={{ headerShown: false }} />
     </Stack>
   );
 }

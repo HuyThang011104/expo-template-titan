@@ -21,3 +21,15 @@ export function logPrivacySettingsOpen(): void {
 export function logAccountSettingsOpen(): void {
   logger.debug("[settings] open account");
 }
+
+export function logAccountSecurityOpen(): void {
+  logger.debug("[settings] open account security");
+}
+
+export function logSessionsOpen(): void {
+  logger.debug("[settings] open sessions");
+}
+
+export function logPersonalInfoOpen(): void {
+  logger.debug("[settings] open personal info");
+}

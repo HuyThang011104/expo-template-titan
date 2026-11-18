@@ -42,6 +42,12 @@ export const hrefs = {
   notifSettings: (): Href => ({ pathname: "/settings/notifications" }) as unknown as Href,
   privacySettings: (): Href => ({ pathname: "/settings/privacy" }) as unknown as Href,
   accountSettings: (): Href => ({ pathname: "/settings/account" }) as unknown as Href,
+  accountSecurity: (): Href =>
+    ({ pathname: "/settings/account/security" }) as unknown as Href,
+  accountSessions: (): Href =>
+    ({ pathname: "/settings/account/sessions" }) as unknown as Href,
+  accountPersonalInfo: (): Href =>
+    ({ pathname: "/settings/account/personal-info" }) as unknown as Href,
   chat: (id: string): Href =>
     ({ pathname: "/(app)/(inbox)/chats/[id]", params: { id } }) as unknown as Href,
   /** G3.3: thread list entry (Inbox header button, push targets). */

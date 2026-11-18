@@ -1243,6 +1243,88 @@ function mockExportResponse(): Response {
   );
 }
 
+/**
+ * Security mock (S2): 2FA enroll/confirm/disable + login alerts.
+ * Module-level store so enroll state persists for the session (same
+ * discipline as the sessions store). The mock authenticator code is
+ * "123456"; the backend contract is in `schedule/settings-native-plan.md` §5.
+ */
+const MOCK_2FA_CODE = "123456";
+const MOCK_2FA_SECRET = "MOCK2FASECRETABCD";
+
+const securityStore: {
+  twoFactorEnabled: boolean;
+  pendingSecret: string | null;
+  loginAlertsEnabled: boolean;
+} = {
+  twoFactorEnabled: false,
+  pendingSecret: null,
+  loginAlertsEnabled: true,
+};
+
+function mockTwoFactorStatusResponse(): Response {
+  return jsonResponse({ enabled: securityStore.twoFactorEnabled }, 200);
+}
+
+function mockTwoFactorEnableResponse(): Response {
+  securityStore.pendingSecret = MOCK_2FA_SECRET;
+  return jsonResponse(
+    {
+      secret: MOCK_2FA_SECRET,
+      otpauthUrl: `otpauth://totp/Titan:ava?secret=${MOCK_2FA_SECRET}&issuer=Titan`,
+    },
+    200,
+  );
+}
+
+function mockTwoFactorConfirmResponse(bodyText: string | null): Response {
+  let code: unknown = null;
+  try {
+    const parsed: unknown = bodyText ? (JSON.parse(bodyText) as unknown) : null;
+    if (parsed !== null && typeof parsed === "object") {
+      code = (parsed as Record<string, unknown>)["code"];
+    }
+  } catch {
+    return jsonResponse({ message: "[mock] Invalid JSON" }, 400);
+  }
+  if (!securityStore.pendingSecret) {
+    return jsonResponse({ message: "[mock] No pending enrollment" }, 400);
+  }
+  if (code !== MOCK_2FA_CODE) {
+    return jsonResponse({ message: "[mock] Invalid code" }, 400);
+  }
+  securityStore.twoFactorEnabled = true;
+  securityStore.pendingSecret = null;
+  return jsonResponse({ ok: true }, 200);
+}
+
+function mockTwoFactorDisableResponse(): Response {
+  securityStore.twoFactorEnabled = false;
+  securityStore.pendingSecret = null;
+  return jsonResponse({ ok: true }, 200);
+}
+
+function mockLoginAlertsResponse(): Response {
+  return jsonResponse({ enabled: securityStore.loginAlertsEnabled }, 200);
+}
+
+function mockUpdateLoginAlertsResponse(bodyText: string | null): Response {
+  let enabled: unknown = null;
+  try {
+    const parsed: unknown = bodyText ? (JSON.parse(bodyText) as unknown) : null;
+    if (parsed !== null && typeof parsed === "object") {
+      enabled = (parsed as Record<string, unknown>)["enabled"];
+    }
+  } catch {
+    return jsonResponse({ message: "[mock] Invalid JSON" }, 400);
+  }
+  if (typeof enabled !== "boolean") {
+    return jsonResponse({ message: "[mock] enabled must be a boolean" }, 400);
+  }
+  securityStore.loginAlertsEnabled = enabled;
+  return jsonResponse({ enabled }, 200);
+}
+
 function relationshipFor(userId: string): Response {
   if (!knownUserId(userId)) return notFound("GET", `/users/${userId}/relationship`);
   const override = relationshipOverrides.get(userId) ?? {
@@ -2434,6 +2516,12 @@ function defaultEntityResponse(
     if (path === "/sessions") {
       return jsonResponse({ items: [...sessionStore] }, 200);
     }
+    if (path === "/auth/2fa/status") {
+      return mockTwoFactorStatusResponse();
+    }
+    if (path === "/auth/login-alerts") {
+      return mockLoginAlertsResponse();
+    }
     if (path === "/users/me/export") {
       return mockExportResponse();
     }
@@ -2533,6 +2621,15 @@ function defaultEntityResponse(
     if (path === "/auth/change-password") {
       return mockChangePasswordResponse(bodyText);
     }
+    if (path === "/auth/2fa/enable") {
+      return mockTwoFactorEnableResponse();
+    }
+    if (path === "/auth/2fa/confirm") {
+      return mockTwoFactorConfirmResponse(bodyText);
+    }
+    if (path === "/auth/2fa/disable") {
+      return mockTwoFactorDisableResponse();
+    }
     if (path === "/users/me/deactivate") {
       return jsonResponse({ ok: true, deactivatedAt: new Date().toISOString() }, 200);
     }
@@ -2619,6 +2716,9 @@ function defaultEntityResponse(
   if (method === "PUT") {
     if (path === "/api/me/profile/social-links") {
       return mockReplaceSocialLinksResponse(bodyText);
+    }
+    if (path === "/auth/login-alerts") {
+      return mockUpdateLoginAlertsResponse(bodyText);
     }
     if (/^\/upload\/[^/]+$/.test(path)) {
       return jsonResponse({ ok: true }, 200);
