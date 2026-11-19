@@ -162,7 +162,12 @@ function useHubSections(): HubSection[] {
             keywords: "block mute unblock restrict accounts",
             icon: "close",
             testID: "settings-row-blocked",
-            target: { kind: "soon" },
+            target: {
+              kind: "href",
+              push: () => {
+                router.push(hrefs.privacyBlocked());
+              },
+            },
           },
         ],
       },

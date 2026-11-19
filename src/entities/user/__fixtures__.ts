@@ -19,6 +19,10 @@ export const mockUser1: User = {
     messageAudience: "everyone",
     postVisibility: "public",
     tagAudience: "everyone",
+    isPrivate: false,
+    mentionAudience: "everyone",
+    storyAudience: "everyone",
+    sensitiveFilter: "allow",
   },
 };
 
@@ -34,6 +38,10 @@ export const mockUser2: User = {
     messageAudience: "everyone",
     postVisibility: "public",
     tagAudience: "everyone",
+    isPrivate: false,
+    mentionAudience: "everyone",
+    storyAudience: "everyone",
+    sensitiveFilter: "allow",
   },
 };
 

@@ -24,6 +24,10 @@ const stubUser = {
     messageAudience: "everyone",
     postVisibility: "public",
     tagAudience: "everyone",
+    isPrivate: false,
+    mentionAudience: "everyone",
+    storyAudience: "everyone",
+    sensitiveFilter: "allow",
   } as const,
 };
 

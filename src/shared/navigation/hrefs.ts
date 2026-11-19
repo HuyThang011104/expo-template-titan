@@ -41,6 +41,8 @@ export const hrefs = {
   settings: (): Href => ({ pathname: "/settings" }) as unknown as Href,
   notifSettings: (): Href => ({ pathname: "/settings/notifications" }) as unknown as Href,
   privacySettings: (): Href => ({ pathname: "/settings/privacy" }) as unknown as Href,
+  privacyBlocked: (): Href =>
+    ({ pathname: "/settings/privacy/blocked" }) as unknown as Href,
   accountSettings: (): Href => ({ pathname: "/settings/account" }) as unknown as Href,
   accountSecurity: (): Href =>
     ({ pathname: "/settings/account/security" }) as unknown as Href,

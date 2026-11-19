@@ -21,6 +21,10 @@ export type UpdatePrivacyPayload = {
   messageAudience?: "everyone" | "following" | "none";
   postVisibility?: "public" | "followers";
   tagAudience?: "everyone" | "following" | "none";
+  isPrivate?: boolean;
+  mentionAudience?: "everyone" | "following" | "none";
+  storyAudience?: "everyone" | "followers" | "close_friends";
+  sensitiveFilter?: "allow" | "limit" | "hide";
 };
 
 /**

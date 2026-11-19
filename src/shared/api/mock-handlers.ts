@@ -46,6 +46,10 @@ const mockUsers = [
       messageAudience: "everyone",
       postVisibility: "public",
       tagAudience: "everyone",
+      isPrivate: false,
+      mentionAudience: "everyone",
+      storyAudience: "everyone",
+      sensitiveFilter: "allow",
     },
   },
   {
@@ -60,6 +64,10 @@ const mockUsers = [
       messageAudience: "everyone",
       postVisibility: "public",
       tagAudience: "everyone",
+      isPrivate: false,
+      mentionAudience: "everyone",
+      storyAudience: "everyone",
+      sensitiveFilter: "allow",
     },
   },
 ];
@@ -985,12 +993,20 @@ type PrivacyMock = {
   messageAudience: "everyone" | "following" | "none";
   postVisibility: "public" | "followers";
   tagAudience: "everyone" | "following" | "none";
+  isPrivate: boolean;
+  mentionAudience: "everyone" | "following" | "none";
+  storyAudience: "everyone" | "followers" | "close_friends";
+  sensitiveFilter: "allow" | "limit" | "hide";
 };
 
 const DEFAULT_PRIVACY_MOCK: PrivacyMock = {
   messageAudience: "everyone",
   postVisibility: "public",
   tagAudience: "everyone",
+  isPrivate: false,
+  mentionAudience: "everyone",
+  storyAudience: "everyone",
+  sensitiveFilter: "allow",
 };
 
 const privacyOverrides = new Map<string, PrivacyMock>();
@@ -1012,13 +1028,34 @@ function privacyOf(userId: string): PrivacyMock {
       candidate["tagAudience"] === "following" || candidate["tagAudience"] === "none"
         ? candidate["tagAudience"]
         : "everyone";
-    return { messageAudience, postVisibility, tagAudience } as PrivacyMock;
+    const mentionAudience =
+      candidate["mentionAudience"] === "following" || candidate["mentionAudience"] === "none"
+        ? candidate["mentionAudience"]
+        : "everyone";
+    const storyAudience =
+      candidate["storyAudience"] === "followers" || candidate["storyAudience"] === "close_friends"
+        ? candidate["storyAudience"]
+        : "everyone";
+    const sensitiveFilter =
+      candidate["sensitiveFilter"] === "limit" || candidate["sensitiveFilter"] === "hide"
+        ? candidate["sensitiveFilter"]
+        : "allow";
+    return {
+      messageAudience,
+      postVisibility,
+      tagAudience,
+      isPrivate: candidate["isPrivate"] === true,
+      mentionAudience,
+      storyAudience,
+      sensitiveFilter,
+    } as PrivacyMock;
   }
   return { ...DEFAULT_PRIVACY_MOCK };
 }
 
 function isFollowersOnlyMock(userId: string): boolean {
-  return privateIds.has(userId) || privacyOf(userId).postVisibility === "followers";
+  const privacy = privacyOf(userId);
+  return privateIds.has(userId) || privacy.postVisibility === "followers" || privacy.isPrivate;
 }
 
 /** G2.3: safety hides in either direction (block/mute/reverse-block). */
@@ -1128,6 +1165,44 @@ function mockUpdatePrivacyResponse(bodyText: string | null): Response {
       return jsonResponse({ message: "[mock] Invalid tagAudience" }, 400);
     }
     next.tagAudience = patch["tagAudience"] as PrivacyMock["tagAudience"];
+    touched = true;
+  }
+  if ("isPrivate" in patch) {
+    if (typeof patch["isPrivate"] !== "boolean") {
+      return jsonResponse({ message: "[mock] Invalid isPrivate" }, 400);
+    }
+    next.isPrivate = patch["isPrivate"];
+    touched = true;
+  }
+  if ("mentionAudience" in patch) {
+    if (!allowedAudiences.includes(patch["mentionAudience"] as string)) {
+      return jsonResponse({ message: "[mock] Invalid mentionAudience" }, 400);
+    }
+    next.mentionAudience = patch["mentionAudience"] as PrivacyMock["mentionAudience"];
+    touched = true;
+  }
+  if ("storyAudience" in patch) {
+    const storyAudience = patch["storyAudience"];
+    if (
+      storyAudience !== "everyone" &&
+      storyAudience !== "followers" &&
+      storyAudience !== "close_friends"
+    ) {
+      return jsonResponse({ message: "[mock] Invalid storyAudience" }, 400);
+    }
+    next.storyAudience = storyAudience;
+    touched = true;
+  }
+  if ("sensitiveFilter" in patch) {
+    const sensitiveFilter = patch["sensitiveFilter"];
+    if (
+      sensitiveFilter !== "allow" &&
+      sensitiveFilter !== "limit" &&
+      sensitiveFilter !== "hide"
+    ) {
+      return jsonResponse({ message: "[mock] Invalid sensitiveFilter" }, 400);
+    }
+    next.sensitiveFilter = sensitiveFilter;
     touched = true;
   }
   if (!touched) return jsonResponse({ message: "[mock] Empty privacy patch" }, 400);
@@ -1362,6 +1437,38 @@ function mockSafetyResponse(
   if (patch.blockedByMe === false) blockPairs.delete(`${ME_ID}>${userId}`);
   // Full relationship shape (follow fields included) so entity parse keeps passing.
   return relationshipFor(userId);
+}
+
+/**
+ * S3 safety lists (`GET /blocks`, `GET /mutes`).
+ * Block list unions explicit overrides with seeded `ME_ID>target` pairs;
+ * a target who blocked me (`target>ME_ID`) never appears in my list.
+ */
+function mockSafetyListResponse(kind: "block" | "mute"): Response {
+  const ids = new Set<string>();
+  relationshipOverrides.forEach((rel, userId) => {
+    if (kind === "block" ? rel.blockedByMe : rel.mutedByMe) ids.add(userId);
+  });
+  if (kind === "block") {
+    blockPairs.forEach((pair) => {
+      const separator = pair.indexOf(">");
+      const from = pair.slice(0, separator);
+      const to = pair.slice(separator + 1);
+      if (from === ME_ID && to) ids.add(to);
+    });
+  }
+  const items: { id: string; handle: string; displayName: string; avatarUrl: string | null }[] = [];
+  for (const id of ids) {
+    const user = findMockUser(id);
+    if (!user) continue;
+    items.push({
+      id: user.id,
+      handle: user.handle,
+      displayName: user.displayName,
+      avatarUrl: user.avatarUrl,
+    });
+  }
+  return jsonResponse({ items }, 200);
 }
 
 function mockReportResponse(bodyText: string | null): Response {
@@ -2512,6 +2619,12 @@ function defaultEntityResponse(
     }
     if (path === "/notif-prefs") {
       return jsonResponse({ ...notifPrefsMock }, 200);
+    }
+    if (path === "/blocks") {
+      return mockSafetyListResponse("block");
+    }
+    if (path === "/mutes") {
+      return mockSafetyListResponse("mute");
     }
     if (path === "/sessions") {
       return jsonResponse({ items: [...sessionStore] }, 200);

@@ -6,11 +6,14 @@
  */
 
 export type {
+  MentionAudience,
   MessageAudience,
   PostVisibility,
   PrivacySettings,
+  SensitiveContentFilter,
   SocialLink,
   SocialPlatform,
+  StoryAudience,
   TagAudience,
   User,
   UserAuthorSnapshot,

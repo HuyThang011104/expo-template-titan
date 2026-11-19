@@ -18,6 +18,10 @@ export function logPrivacySettingsOpen(): void {
   logger.debug("[settings] open privacy");
 }
 
+export function logPrivacyBlockedOpen(): void {
+  logger.debug("[settings] open privacy blocked");
+}
+
 export function logAccountSettingsOpen(): void {
   logger.debug("[settings] open account");
 }

@@ -240,7 +240,7 @@ Device: light/dark, 360–430pt, iOS + Android; deep link `/settings`, `/setting
 | S0 — Primitives adaptive | [x] | `settings-section/row/footer` + `pref-toggle-row` tint/haptic + `audience-option-group` checkmark/per-row pending; typecheck/lint/test (9 pass)/check-tokens/boundaries xanh |
 | S1 — Hub + search + profile card | [x] | Hub 6 groups + profile card + search + logout Alert + large title; 1 flow test; typecheck/lint/test (10 pass)/check-tokens/boundaries xanh. Env note: ≥3 full-screen mount trong 1 file gãy act-scope React 19 → flow test single-render, search trước navigation presses |
 | S2 — Account Center | [x] | Nested `account/` stack (overview/security/sessions/personal-info); sections tách thành components; 2FA mock (code 123456) + login alerts qua `entities/security` + mock-handlers + queryKeys/endpoints; personal-info mock hook; hub rows personal-info/security đi route thật; 18/18 tests xanh (1 render/file, act() cho state commits, nav haptic cuối flow) |
-| S3 — Privacy mở rộng | [ ] | Chờ S1 (song song S2 được) |
+| S3 — Privacy mở rộng | [x] | Private toggle + mention/story/sensitive (entity mở rộng 4 fields, mock PATCH + gating); `entities/block|mute` mock lists (`GET /blocks`, `GET /mutes`) + `privacy/blocked.tsx` (unblock/unmute + empty state); nested `privacy/` stack; hub row đi route thật; typecheck/lint/test (S3 suites xanh)/check-tokens/boundaries xanh |
 | S4 — Notifications mở rộng | [ ] | Chờ S1 (song song S2/S3 được) |
 | S5 — Appearance riêng | [ ] | Chờ S1; xóa sections cũ ở Account |
 | S6 — Data & Storage | [ ] | Chờ S1 |
