@@ -1085,22 +1085,63 @@ function isPostHiddenFromViewerMock(authorId: string): boolean {
 }
 
 /**
- * Notif prefs mock (G2.3): single-viewer toggles, all on by default.
- * `like` off hides `like` notices but `follow` notices stay (acceptance).
+ * Notif prefs mock (G2.3, S4 expansion): single-viewer toggles, all on by
+ * default. `like` off hides `like` notices but `follow` notices stay
+ * (acceptance). `pushMaster` is stored, not applied to the in-app inbox —
+ * it only gates push delivery. Quiet hours defaults off, 22:00–07:00.
  */
-const notifPrefsMock: Record<string, boolean> = {
+type QuietHoursMock = { enabled: boolean; start: string; end: string };
+
+type NotifPrefsMock = {
+  pushMaster: boolean;
+  like: boolean;
+  follow: boolean;
+  comment: boolean;
+  mention: boolean;
+  message: boolean;
+  followRequest: boolean;
+  reels: boolean;
+  live: boolean;
+  previewInApp: boolean;
+  quietHours: QuietHoursMock;
+};
+
+const notifPrefsMock: NotifPrefsMock = {
+  pushMaster: true,
   like: true,
   follow: true,
   comment: true,
   mention: true,
   message: true,
+  followRequest: true,
+  reels: true,
+  live: true,
+  previewInApp: true,
+  quietHours: { enabled: false, start: "22:00", end: "07:00" },
 };
 
-function prefKeyForNotifKind(kind: string): string {
+const BOOLEAN_NOTIF_KEYS = [
+  "pushMaster",
+  "like",
+  "follow",
+  "comment",
+  "mention",
+  "message",
+  "followRequest",
+  "reels",
+  "live",
+  "previewInApp",
+] as const;
+
+function prefKeyForNotifKind(kind: string): "like" | "follow" | "mention" {
   // `post` (someone shared) follows the `follow` toggle — those notices only
   // exist for followed authors. Mirrors the entity's `prefKeyForKind`.
-  if (kind === "post") return "follow";
-  return kind;
+  if (kind === "like" || kind === "mention") return kind;
+  return "follow";
+}
+
+function isHhmm(value: unknown): value is string {
+  return typeof value === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
 }
 
 function mockNotifPrefsResponse(bodyText: string | null): Response {
@@ -1114,10 +1155,12 @@ function mockNotifPrefsResponse(bodyText: string | null): Response {
   } catch {
     return jsonResponse({ message: "[mock] Invalid JSON" }, 400);
   }
-  const keys = ["like", "follow", "comment", "mention", "message"];
-  const next = { ...notifPrefsMock };
+  const next: NotifPrefsMock = {
+    ...notifPrefsMock,
+    quietHours: { ...notifPrefsMock.quietHours },
+  };
   let touched = false;
-  for (const key of keys) {
+  for (const key of BOOLEAN_NOTIF_KEYS) {
     if (!(key in patch)) continue;
     if (typeof patch[key] !== "boolean") {
       return jsonResponse({ message: `[mock] Invalid notif pref ${key}` }, 400);
@@ -1125,9 +1168,41 @@ function mockNotifPrefsResponse(bodyText: string | null): Response {
     next[key] = patch[key] as boolean;
     touched = true;
   }
+  if ("quietHours" in patch) {
+    const raw = patch["quietHours"];
+    if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
+      return jsonResponse({ message: "[mock] Invalid quietHours" }, 400);
+    }
+    const quiet = raw as Record<string, unknown>;
+    if (typeof quiet["enabled"] !== "boolean") {
+      return jsonResponse({ message: "[mock] Invalid quietHours.enabled" }, 400);
+    }
+    if (!isHhmm(quiet["start"]) || !isHhmm(quiet["end"])) {
+      return jsonResponse({ message: "[mock] Invalid quietHours time" }, 400);
+    }
+    next.quietHours = {
+      enabled: quiet["enabled"],
+      start: quiet["start"],
+      end: quiet["end"],
+    };
+    touched = true;
+  }
   if (!touched) return jsonResponse({ message: "[mock] Empty prefs patch" }, 400);
-  Object.assign(notifPrefsMock, next);
-  return jsonResponse({ ...notifPrefsMock }, 200);
+  notifPrefsMock.pushMaster = next.pushMaster;
+  notifPrefsMock.like = next.like;
+  notifPrefsMock.follow = next.follow;
+  notifPrefsMock.comment = next.comment;
+  notifPrefsMock.mention = next.mention;
+  notifPrefsMock.message = next.message;
+  notifPrefsMock.followRequest = next.followRequest;
+  notifPrefsMock.reels = next.reels;
+  notifPrefsMock.live = next.live;
+  notifPrefsMock.previewInApp = next.previewInApp;
+  notifPrefsMock.quietHours = next.quietHours;
+  return jsonResponse(
+    { ...notifPrefsMock, quietHours: { ...notifPrefsMock.quietHours } },
+    200,
+  );
 }
 
 function mockUpdatePrivacyResponse(bodyText: string | null): Response {
@@ -2618,7 +2693,10 @@ function defaultEntityResponse(
       return notificationsPageResponse(query["cursor"] ?? null);
     }
     if (path === "/notif-prefs") {
-      return jsonResponse({ ...notifPrefsMock }, 200);
+      return jsonResponse(
+        { ...notifPrefsMock, quietHours: { ...notifPrefsMock.quietHours } },
+        200,
+      );
     }
     if (path === "/blocks") {
       return mockSafetyListResponse("block");
