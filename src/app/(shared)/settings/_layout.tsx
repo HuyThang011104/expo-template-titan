@@ -11,7 +11,8 @@ export const unstable_settings = {
 /**
  * Settings stack (not a modal).
  * URLs: `/settings`, `/settings/notifications`, `/settings/appearance`,
- * `/settings/storage`, `/settings/privacy/*`, `/settings/account/*`. Native header + back stack; see docs/design-system.md 7.9.
+ * `/settings/storage`, `/settings/support`, `/settings/privacy/*`,
+ * `/settings/account/*`. Native header + back stack; see docs/design-system.md 7.9.
  */
 export default function SettingsLayout() {
   const theme = useTheme();
@@ -33,6 +34,10 @@ export default function SettingsLayout() {
       <Stack.Screen
         name="storage"
         options={headerOptions(theme, { title: "Storage & Data" })}
+      />
+      <Stack.Screen
+        name="support"
+        options={headerOptions(theme, { title: "Help & Legal" })}
       />
       {/* Privacy + Account own nested stacks (S2/S3); hide the parent header to avoid doubling. */}
       <Stack.Screen name="privacy" options={{ headerShown: false }} />

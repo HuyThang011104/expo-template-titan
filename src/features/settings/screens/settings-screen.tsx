@@ -207,7 +207,12 @@ function useHubSections(): HubSection[] {
             keywords: "help support report terms privacy policy guidelines licenses about",
             icon: "flag",
             testID: "settings-row-support",
-            target: { kind: "soon" },
+            target: {
+              kind: "href",
+              push: () => {
+                router.push(hrefs.supportSettings());
+              },
+            },
           },
         ],
       },

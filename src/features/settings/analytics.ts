@@ -22,6 +22,10 @@ export function logStorageOpen(): void {
   logger.debug("[settings] open storage");
 }
 
+export function logSupportOpen(): void {
+  logger.debug("[settings] open support");
+}
+
 export function logPrivacySettingsOpen(): void {
   logger.debug("[settings] open privacy");
 }
