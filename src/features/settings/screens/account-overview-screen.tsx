@@ -23,7 +23,6 @@ import {
 
 import { logAccountSettingsOpen } from "../analytics";
 import { AccountDangerZone } from "../components/account-danger-zone";
-import { AccountExportSection } from "../components/account-export-section";
 import { SettingsRow } from "../components/settings-row";
 import { SettingsSection } from "../components/settings-section";
 
@@ -95,7 +94,6 @@ export function AccountOverviewScreen() {
             />
           </SettingsSection>
         </View>
-        <AccountExportSection />
         <AccountDangerZone
           handle={me.data.handle}
           onDeactivated={() => {

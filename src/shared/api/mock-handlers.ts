@@ -1205,6 +1205,77 @@ function mockNotifPrefsResponse(bodyText: string | null): Response {
   );
 }
 
+/**
+ * S6 storage prefs + usage.
+ * `cacheBytes` starts at ~128.4 MB so the screen shows mock MB; clearing
+ * zeroes it. Prefs validate `autoplay` against the entity enum.
+ */
+type StoragePrefsMock = {
+  autoplay: "never" | "wifi" | "always";
+  hdUpload: boolean;
+  dataSaver: boolean;
+};
+
+const storagePrefsMock: StoragePrefsMock = {
+  autoplay: "wifi",
+  hdUpload: false,
+  dataSaver: false,
+};
+
+const storageUsageMock: { cacheBytes: number; mediaBytes: number } = {
+  cacheBytes: 134_637_158,
+  mediaBytes: 90_371_276,
+};
+
+function mockStoragePrefsResponse(): Response {
+  return jsonResponse({ ...storagePrefsMock }, 200);
+}
+
+function mockUpdateStoragePrefsResponse(bodyText: string | null): Response {
+  let patch: Record<string, unknown>;
+  try {
+    const parsed: unknown = bodyText ? (JSON.parse(bodyText) as unknown) : null;
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return jsonResponse({ message: "[mock] Invalid JSON" }, 400);
+    }
+    patch = parsed as Record<string, unknown>;
+  } catch {
+    return jsonResponse({ message: "[mock] Invalid JSON" }, 400);
+  }
+  const next: StoragePrefsMock = { ...storagePrefsMock };
+  let touched = false;
+  if ("autoplay" in patch) {
+    const mode = patch["autoplay"];
+    if (mode !== "never" && mode !== "wifi" && mode !== "always") {
+      return jsonResponse({ message: "[mock] Invalid storage pref autoplay" }, 400);
+    }
+    next.autoplay = mode;
+    touched = true;
+  }
+  for (const key of ["hdUpload", "dataSaver"] as const) {
+    if (!(key in patch)) continue;
+    if (typeof patch[key] !== "boolean") {
+      return jsonResponse({ message: `[mock] Invalid storage pref ${key}` }, 400);
+    }
+    next[key] = patch[key] as boolean;
+    touched = true;
+  }
+  if (!touched) return jsonResponse({ message: "[mock] Empty storage prefs patch" }, 400);
+  storagePrefsMock.autoplay = next.autoplay;
+  storagePrefsMock.hdUpload = next.hdUpload;
+  storagePrefsMock.dataSaver = next.dataSaver;
+  return jsonResponse({ ...storagePrefsMock }, 200);
+}
+
+function mockStorageUsageResponse(): Response {
+  return jsonResponse({ ...storageUsageMock }, 200);
+}
+
+function mockClearCacheResponse(): Response {
+  storageUsageMock.cacheBytes = 0;
+  return jsonResponse({ ...storageUsageMock }, 200);
+}
+
 function mockUpdatePrivacyResponse(bodyText: string | null): Response {
   const me = mockUsers[0];
   if (!me) return notFound("PATCH", "/users/me/privacy");
@@ -2716,6 +2787,12 @@ function defaultEntityResponse(
     if (path === "/users/me/export") {
       return mockExportResponse();
     }
+    if (path === "/storage/preferences") {
+      return mockStoragePrefsResponse();
+    }
+    if (path === "/storage/usage") {
+      return mockStorageUsageResponse();
+    }
     if (path === "/conversations") {
       return conversationsPageResponse(query["cursor"] ?? null);
     }
@@ -2824,6 +2901,9 @@ function defaultEntityResponse(
     if (path === "/users/me/deactivate") {
       return jsonResponse({ ok: true, deactivatedAt: new Date().toISOString() }, 200);
     }
+    if (path === "/storage/clear") {
+      return mockClearCacheResponse();
+    }
     if (path === "/posts" || path === "/api/content/posts") {
       // Headers are needed for Idempotency-Key replay.
       const headers = requestHeaders;
@@ -2910,6 +2990,9 @@ function defaultEntityResponse(
     }
     if (path === "/auth/login-alerts") {
       return mockUpdateLoginAlertsResponse(bodyText);
+    }
+    if (path === "/storage/preferences") {
+      return mockUpdateStoragePrefsResponse(bodyText);
     }
     if (/^\/upload\/[^/]+$/.test(path)) {
       return jsonResponse({ ok: true }, 200);

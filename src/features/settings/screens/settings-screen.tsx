@@ -187,7 +187,12 @@ function useHubSections(): HubSection[] {
             keywords: "storage cache autoplay quality data saver export download",
             icon: "drafts",
             testID: "settings-row-storage",
-            target: { kind: "soon" },
+            target: {
+              kind: "href",
+              push: () => {
+                router.push(hrefs.storageSettings());
+              },
+            },
           },
         ],
       },

@@ -18,6 +18,10 @@ export function logAppearanceOpen(): void {
   logger.debug("[settings] open appearance");
 }
 
+export function logStorageOpen(): void {
+  logger.debug("[settings] open storage");
+}
+
 export function logPrivacySettingsOpen(): void {
   logger.debug("[settings] open privacy");
 }

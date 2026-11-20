@@ -82,7 +82,8 @@ describe("AccountOverviewScreen (S2)", () => {
     await waitFor(() => {
       expect(screen.getByTestId("account-nav-security")).toBeTruthy();
     });
-    expect(screen.getByTestId("account-export-button")).toBeTruthy();
+    expect(screen.queryByTestId("account-export-button")).toBeNull();
+    // S6: export lives on the Storage screen now.
     // S5: theme + language moved to the Appearance screen.
     expect(screen.queryByTestId("account-language-section")).toBeNull();
     expect(screen.queryByTestId("account-theme-section")).toBeNull();
