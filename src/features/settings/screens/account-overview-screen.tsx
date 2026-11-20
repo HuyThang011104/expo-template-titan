@@ -2,8 +2,8 @@
  * Account overview screen (S2, route `/settings/account`).
  *
  * Hub for the Account group: nav rows into personal info / security /
- * sessions, inline export, language + theme (S5 extracts these into the
- * Appearance screen), and the danger zone. Viewer-scoped.
+ * sessions, inline export, and the danger zone. Viewer-scoped.
+ * Theme + language live on the Appearance screen (S5).
  */
 
 import { router } from "expo-router";
@@ -12,8 +12,6 @@ import { ScrollView, StyleSheet, View } from "react-native";
 
 import { useMe } from "@/entities/user";
 import { useSession } from "@/shared/auth";
-import type { Locale } from "@/shared/i18n";
-import { useLocale } from "@/shared/i18n/locale-provider";
 import { setDeactivated } from "@/shared/account/deactivation";
 import { hrefs } from "@/shared/navigation/hrefs";
 import {
@@ -21,60 +19,13 @@ import {
   ErrorState,
   LoadingState,
   Screen,
-  useThemePreference,
-  type ThemePreference,
 } from "@/shared/ui";
 
 import { logAccountSettingsOpen } from "../analytics";
-import { AccountSection } from "../components/account-section";
 import { AccountDangerZone } from "../components/account-danger-zone";
 import { AccountExportSection } from "../components/account-export-section";
-import { AudienceOptionGroup } from "../components/audience-option-group";
 import { SettingsRow } from "../components/settings-row";
 import { SettingsSection } from "../components/settings-section";
-
-function LanguageSection() {
-  const { locale, setOverride } = useLocale();
-  return (
-    <AccountSection title="Language" testID="account-language-section">
-      <AudienceOptionGroup<Locale>
-        title="Display language"
-        options={[
-          { value: "vi", label: "Tiếng Việt" },
-          { value: "en", label: "English" },
-        ]}
-        selected={locale === "vi" ? "vi" : "en"}
-        pending={false}
-        testID="account-language"
-        onSelect={(value) => {
-          setOverride(value);
-        }}
-      />
-    </AccountSection>
-  );
-}
-
-function ThemeSection() {
-  const { preference, setPreference } = useThemePreference();
-  return (
-    <AccountSection title="Appearance" testID="account-theme-section">
-      <AudienceOptionGroup<ThemePreference>
-        title="Light / dark"
-        options={[
-          { value: "system", label: "Follow system" },
-          { value: "light", label: "Light" },
-          { value: "dark", label: "Dark" },
-        ]}
-        selected={preference}
-        pending={false}
-        testID="account-theme"
-        onSelect={(value) => {
-          setPreference(value);
-        }}
-      />
-    </AccountSection>
-  );
-}
 
 export function AccountOverviewScreen() {
   const me = useMe();
@@ -145,8 +96,6 @@ export function AccountOverviewScreen() {
           </SettingsSection>
         </View>
         <AccountExportSection />
-        <LanguageSection />
-        <ThemeSection />
         <AccountDangerZone
           handle={me.data.handle}
           onDeactivated={() => {

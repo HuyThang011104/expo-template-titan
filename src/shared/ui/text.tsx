@@ -1,5 +1,9 @@
 import { Text as RNText, type StyleProp, type TextProps, type TextStyle } from "react-native";
 
+import {
+  fontScaleFor,
+  useAppearancePreferencesOptional,
+} from "./appearance/appearance-preference";
 import type { ThemeColorName, TypographyVariant } from "./theme/tokens";
 import { useTheme } from "./theme/use-theme";
 
@@ -18,8 +22,11 @@ export type TextComponentProps = TextProps & {
  */
 export function Text({ variant = "body", color, style, ...rest }: TextComponentProps) {
   const theme = useTheme();
+  const appearance = useAppearancePreferencesOptional();
 
   const base = variant === "link" ? theme.type.body : theme.type[variant];
+  const scale = appearance ? fontScaleFor(appearance.fontSize) : 1;
+  const bold = appearance?.boldText ?? false;
   const textColor =
     color !== undefined
       ? theme.color[color]
@@ -32,9 +39,9 @@ export function Text({ variant = "body", color, style, ...rest }: TextComponentP
       style={[
         {
           color: textColor,
-          fontSize: base.fontSize,
-          lineHeight: base.lineHeight,
-          fontWeight: base.fontWeight as TextStyle["fontWeight"],
+          fontSize: base.fontSize * scale,
+          lineHeight: base.lineHeight * scale,
+          fontWeight: (bold ? "700" : base.fontWeight) as TextStyle["fontWeight"],
           letterSpacing: "letterSpacing" in base ? base.letterSpacing : undefined,
         },
         style,

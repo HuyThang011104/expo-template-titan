@@ -85,7 +85,12 @@ function useHubSections(): HubSection[] {
             keywords: "theme dark light language font display",
             icon: "text",
             testID: "settings-row-appearance",
-            target: { kind: "soon" },
+            target: {
+              kind: "href",
+              push: () => {
+                router.push(hrefs.appearanceSettings());
+              },
+            },
           },
         ],
       },

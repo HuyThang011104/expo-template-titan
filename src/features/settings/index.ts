@@ -2,6 +2,7 @@
 // Routes must import from here only — no deep imports.
 export { SettingsScreen } from "./screens/settings-screen";
 export { NotifSettingsScreen } from "./screens/notif-settings-screen";
+export { AppearanceSettingsScreen } from "./screens/appearance-settings-screen";
 export { PrivacySettingsScreen } from "./screens/privacy-settings-screen";
 export { PrivacyBlockedScreen } from "./screens/privacy-blocked-screen";
 export { AccountOverviewScreen } from "./screens/account-overview-screen";

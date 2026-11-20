@@ -6,6 +6,13 @@ export { ThemedView, type ThemedViewProps } from "./themed-view";
 
 export { ThemeProvider, useThemeName } from "./theme/theme-provider";
 export {
+  AppearancePreferencesProvider,
+  fontScaleFor,
+  useAppearancePreferences,
+  useAppearancePreferencesOptional,
+  type FontSizePreference,
+} from "./appearance/appearance-preference";
+export {
   ThemePreferenceProvider,
   useThemePreference,
   type ThemePreference,

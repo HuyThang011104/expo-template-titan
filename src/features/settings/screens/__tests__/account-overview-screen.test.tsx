@@ -83,7 +83,9 @@ describe("AccountOverviewScreen (S2)", () => {
       expect(screen.getByTestId("account-nav-security")).toBeTruthy();
     });
     expect(screen.getByTestId("account-export-button")).toBeTruthy();
-    expect(screen.getByTestId("account-language-section")).toBeTruthy();
+    // S5: theme + language moved to the Appearance screen.
+    expect(screen.queryByTestId("account-language-section")).toBeNull();
+    expect(screen.queryByTestId("account-theme-section")).toBeNull();
     expect(screen.getByTestId("account-delete-button")).toBeTruthy();
 
     // Delete: two inline steps, handle typing, native Alert as final gate.

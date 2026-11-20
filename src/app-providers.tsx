@@ -16,7 +16,13 @@ import { ObservabilityBootstrap, initObservability } from "@/shared/observabilit
 import { queryClient, setupOnlineManager, startQueryPersistence } from "@/shared/query";
 import { RealtimeProvider } from "@/shared/realtime";
 import { startOutboxSync } from "@/shared/storage/db/outbox-worker";
-import { OfflineBanner, ThemePreferenceProvider, ThemeProvider, useTheme } from "@/shared/ui";
+import {
+  AppearancePreferencesProvider,
+  OfflineBanner,
+  ThemePreferenceProvider,
+  ThemeProvider,
+  useTheme,
+} from "@/shared/ui";
 import { navigationTheme } from "@/shared/ui/navigation/navigation-theme";
 
 type AppProvidersProps = {
@@ -38,8 +44,9 @@ function KeyboardScope({ children }: { children: ReactNode }) {
 
 /**
  * Single provider tree.
- * Outer `LocaleProvider` (G2.4 vi/en override) + `ThemePreferenceProvider`
- * (G2.4 sáng/tối), then `ThemeProvider` (design tokens), then the router
+ * Outer `LocaleProvider` (G2.4 vi/en override), `ThemePreferenceProvider`
+ * (G2.4 sáng/tối) + `AppearancePreferencesProvider` (S5 font size, bold
+ * text, reduce motion), then `ThemeProvider` (design tokens), then the router
  * ThemeProvider (follows the app theme), then `QueryClientProvider`
  * (server state), innermost `SessionProvider` (auth gate + splash controller).
  * Query stays outside Session: auth middleware reads SecureStore directly,
@@ -89,6 +96,7 @@ export function AppProviders({ children }: AppProvidersProps) {
   return (
     <LocaleProvider>
       <ThemePreferenceProvider>
+        <AppearancePreferencesProvider>
         <ThemeProvider>
           {/* Gestures need a root view; harmless on web, required on native. */}
           <GestureHandlerRootView style={{ flex: 1 }}>
@@ -111,6 +119,7 @@ export function AppProviders({ children }: AppProvidersProps) {
           </KeyboardScope>
           </GestureHandlerRootView>
         </ThemeProvider>
+        </AppearancePreferencesProvider>
       </ThemePreferenceProvider>
     </LocaleProvider>
   );

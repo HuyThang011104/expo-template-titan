@@ -14,6 +14,10 @@ export function logNotifSettingsOpen(): void {
   logger.debug("[settings] open notifications");
 }
 
+export function logAppearanceOpen(): void {
+  logger.debug("[settings] open appearance");
+}
+
 export function logPrivacySettingsOpen(): void {
   logger.debug("[settings] open privacy");
 }
