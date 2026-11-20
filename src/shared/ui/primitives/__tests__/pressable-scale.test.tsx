@@ -1,7 +1,9 @@
 import { fireEvent, render, screen } from "@testing-library/react-native";
 import { StyleSheet } from "react-native";
+import { useEffect, type ReactNode } from "react";
 import { useReducedMotion } from "react-native-reanimated";
 
+import { AppearancePreferencesProvider, useAppearancePreferences } from "../../appearance/appearance-preference";
 import { PressableScale } from "../pressable-scale";
 
 jest.mock("react-native-reanimated", () => {
@@ -37,6 +39,28 @@ describe("PressableScale", () => {
     useReducedMotionMock.mockReturnValue(true);
 
     await render(<PressableScale testID="press" />);
+
+    const style = StyleSheet.flatten(screen.getByTestId("press").props.style);
+    expect(style.transform).toBeUndefined();
+    expect(style.opacity).toBe(1);
+  });
+
+  it("honors the Appearance reduce-motion preference (S5/S8)", async () => {
+    function EnableReduceMotion({ children }: { children: ReactNode }) {
+      const { setReduceMotion } = useAppearancePreferences();
+      useEffect(() => {
+        setReduceMotion(true);
+      }, [setReduceMotion]);
+      return <>{children}</>;
+    }
+
+    await render(
+      <AppearancePreferencesProvider>
+        <EnableReduceMotion>
+          <PressableScale testID="press" />
+        </EnableReduceMotion>
+      </AppearancePreferencesProvider>,
+    );
 
     const style = StyleSheet.flatten(screen.getByTestId("press").props.style);
     expect(style.transform).toBeUndefined();

@@ -1,0 +1,56 @@
+# Maestro E2E — support & legal (S7).
+#
+# 1. Cold boot with cleared state lands on sign-in when logged out
+# 2. Sign in (mock — `sign-in-button` sets the dev session)
+# 3. Profile tab → overflow menu → Settings hub → Help & Legal
+# 4. Help/legal/about sections render; version matches `app.config.ts`
+#
+# External links are NOT tapped here — they leave the app for the in-app
+# browser / store. Offline + throwing-browser fallbacks are covered by unit
+# tests (`support-settings-screen.test.tsx`).
+#
+# Run locally (app installed on emulator/simulator):
+#   maestro test e2e/flows/settings-support.yaml
+# On EAS: `.eas/workflows/e2e.yml` runs this flow on the e2e-test build
+# (mock backend via EXPO_PUBLIC_API_MOCK).
+
+appId: com.example.titan.dev
+---
+- launchApp:
+    clearState: true
+- tapOn:
+    id: "sign-in-button"
+- extendedWaitUntil:
+    visible:
+      id: "feed-list"
+    timeout: 30000
+- tapOn: "Profile"
+- extendedWaitUntil:
+    visible:
+      id: "profile-overflow-button"
+    timeout: 15000
+- tapOn:
+    id: "profile-overflow-button"
+- tapOn:
+    id: "profile-settings-button"
+- extendedWaitUntil:
+    visible:
+      id: "settings-screen"
+    timeout: 15000
+- tapOn:
+    id: "settings-row-support"
+- extendedWaitUntil:
+    visible:
+      id: "support-settings-screen"
+    timeout: 15000
+- assertVisible:
+    id: "support-help-section"
+- assertVisible:
+    id: "support-legal-section"
+- assertVisible:
+    id: "support-about-section"
+- assertVisible:
+    id: "support-version"
+- assertVisible: "1.0.0"
+- assertVisible:
+    id: "support-rate"

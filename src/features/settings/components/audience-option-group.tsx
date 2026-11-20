@@ -99,6 +99,7 @@ const styles = StyleSheet.create({
   option: {
     flexDirection: "row",
     alignItems: "center",
+    minHeight: 44,
     paddingVertical: 8,
   },
   check: {

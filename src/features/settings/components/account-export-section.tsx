@@ -1,8 +1,9 @@
 /**
- * Account data-export section (S2, extracted from the legacy account screen).
+ * Account data-export section (S2, extracted from the legacy account screen;
+ * S6 moved it into the Data & Storage screen).
  *
  * Logic unchanged: profile + posts JSON summary, inline error with retry.
- * S6 moves this into the Data & Storage screen; `testID`s stay stable.
+ * `account-export-*` testIDs stay stable across the move.
  */
 
 import { useState } from "react";

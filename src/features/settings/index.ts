@@ -14,7 +14,6 @@ export { PersonalInfoScreen } from "./screens/personal-info-screen";
 export { PrefToggleRow } from "./components/pref-toggle-row";
 export { AudienceOptionGroup } from "./components/audience-option-group";
 export { SettingsSection } from "./components/settings-section";
-export { SettingsGroup } from "./components/settings-group";
 export { SettingsRow } from "./components/settings-row";
 export { SettingsFooter } from "./components/settings-footer";
 export { AccountSection } from "./components/account-section";
@@ -33,6 +32,5 @@ export type {
   SettingsSearchableSection,
 } from "./hooks/use-settings-search";
 export type { SettingsSectionProps } from "./components/settings-section";
-export type { SettingsGroupProps } from "./components/settings-group";
 export type { SettingsRowProps, SettingsRowTrailing } from "./components/settings-row";
 export type { SettingsFooterProps } from "./components/settings-footer";

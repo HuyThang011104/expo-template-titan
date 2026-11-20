@@ -1,11 +1,11 @@
 /**
  * Settings hub (S1: full MXH IA + search + profile card).
  *
- * Seven groups per `schedule/settings-native-plan.md` §2. Rows with live
- * routes navigate; S2–S7 rows render disabled with a "Soon" value and gain
- * navigation when their screens land. Viewer-scoped, no user id param.
- * Existing testIDs (`settings-row-notifications/privacy/account`) are kept
- * so Maestro + unit tests stay green.
+ * Seven groups per `schedule/settings-native-plan.md` §2. Rows navigate to
+ * their screens (S2–S7 landed); search filters across groups.
+ * Viewer-scoped, no user id param. Existing testIDs
+ * (`settings-row-notifications/privacy/account`) are kept so Maestro +
+ * unit tests stay green.
  */
 
 import Constants from "expo-constants";
