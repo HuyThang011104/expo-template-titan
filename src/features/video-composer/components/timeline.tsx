@@ -1,28 +1,29 @@
 /**
- * Trim timeline (VC1.5). Renders source thumbnails, the selected window, two
- * drag handles, a movable window body, and the playhead. All math is delegated
- * to `lib/trim` so the 100 ms step and 1 s / 60 s clamps are shared.
+ * Trim timeline (E2 rewrite).
+ * Thumbnails + window + two handles + playhead. Math stays in `lib/trim`
+ * (100 ms step, 1 s / 60 s clamps). Gestures run on the UI runtime via
+ * `react-native-gesture-handler`; only snapped 100 ms steps cross to JS,
+ * so a 60 fps drag issues at most ~10 JS commits per second.
  */
 
 import { Image } from "expo-image";
 import type { VideoThumbnail } from "expo-video";
-import { useEffect, useRef, useState } from "react";
-import {
-  PanResponder,
-  StyleSheet,
-  View,
-  type PanResponderInstance,
-} from "react-native";
+import { useCallback, useEffect, useState } from "react";
+import { StyleSheet, View } from "react-native";
+import { Gesture, GestureDetector } from "react-native-gesture-handler";
+import { runOnJS, useSharedValue } from "react-native-reanimated";
 
 import { t } from "@/shared/i18n";
-import { useTheme } from "@/shared/ui";
+import { Text, useTheme } from "@/shared/ui";
 
+import { formatClock } from "../lib/format";
 import {
   clampPlayhead,
   setTrimEnd,
   setTrimStart,
   shiftTrimWindow,
   snapToStep,
+  trimDurationMs,
 } from "../lib/trim";
 import type { VideoDraftTrim } from "../types";
 
@@ -30,23 +31,17 @@ const THUMB_COUNT = 10;
 const HANDLE_WIDTH = 22;
 const PLAYHEAD_WIDTH = 16;
 
-type Latest = {
-  durationMs: number;
-  trim: VideoDraftTrim;
-  playheadMs: number;
-  width: number;
-  onTrimChange: (next: VideoDraftTrim) => void;
-  onPlayheadChange: (ms: number) => void;
-  onScrubStart?: () => void;
-  onScrubEnd?: () => void;
-};
+function snap100(ms: number): number {
+  "worklet";
+  return Math.round(ms / 100) * 100;
+}
 
-type Responders = {
-  start: PanResponderInstance;
-  end: PanResponderInstance;
-  body: PanResponderInstance;
-  playhead: PanResponderInstance;
-};
+/**
+ * E1: functional media colors for handles/playhead on thumbnails.
+ * White stays readable on video thumbs in both themes.
+ */
+const MEDIA_FOREGROUND = "white";
+const MEDIA_SCRIM = "black";
 
 export type TimelineProps = {
   durationMs: number;
@@ -71,116 +66,170 @@ export function Timeline({
 }: TimelineProps) {
   const theme = useTheme();
   const [width, setWidth] = useState(0);
-  const [responders, setResponders] = useState<Responders | null>(null);
 
-  const latestRef = useRef<Latest>({
-    durationMs,
-    trim,
-    playheadMs,
-    width,
-    onTrimChange,
-    onPlayheadChange,
-    onScrubStart,
-    onScrubEnd,
-  });
+  // UI-thread mirrors. Synced from JS with .set() (compiler-safe);
+  // read/written with .value only inside worklets.
+  const widthSV = useSharedValue(0);
+  const durationSV = useSharedValue(durationMs);
+  const grantStartSV = useSharedValue(trim.startMs);
+  const grantEndSV = useSharedValue(trim.endMs);
+  const grantPlayheadSV = useSharedValue(playheadMs);
+  const lastSentSV = useSharedValue(0);
+
   useEffect(() => {
-    latestRef.current = {
-      durationMs,
-      trim,
-      playheadMs,
-      width,
-      onTrimChange,
-      onPlayheadChange,
-      onScrubStart,
-      onScrubEnd,
-    };
+    widthSV.set(width);
+  }, [width, widthSV]);
+  useEffect(() => {
+    durationSV.set(durationMs);
+  }, [durationMs, durationSV]);
+
+  const notifyScrubStart = useCallback(() => {
+    grantStartSV.set(trim.startMs);
+    grantEndSV.set(trim.endMs);
+    grantPlayheadSV.set(playheadMs);
+    lastSentSV.set(0);
+    onScrubStart?.();
   }, [
-    durationMs,
-    onPlayheadChange,
-    onScrubEnd,
+    grantEndSV,
+    grantPlayheadSV,
+    grantStartSV,
+    lastSentSV,
     onScrubStart,
-    onTrimChange,
     playheadMs,
-    trim,
-    width,
+    trim.endMs,
+    trim.startMs,
   ]);
 
-  const grantRef = useRef({ trim, playheadMs });
+  const notifyScrubEnd = useCallback(() => {
+    onScrubEnd?.();
+  }, [onScrubEnd]);
 
-  // PanResponder callbacks read live values from refs. Build them once in an
-  // effect so render never touches refs (`react-hooks/refs`); the timeout keeps
-  // the effect free of synchronous state updates.
-  useEffect(() => {
-    const onGrant = (): void => {
-      grantRef.current = {
-        trim: latestRef.current.trim,
-        playheadMs: latestRef.current.playheadMs,
-      };
-      latestRef.current.onScrubStart?.();
-    };
-    const onRelease = (): void => {
-      latestRef.current.onScrubEnd?.();
-    };
-    const make = (
-      move: (
-        state: Latest,
-        delta: number,
-        grant: { trim: VideoDraftTrim; playheadMs: number },
-      ) => void,
-    ): PanResponderInstance =>
-      PanResponder.create({
-        onStartShouldSetPanResponder: () => true,
-        onMoveShouldSetPanResponder: () => true,
-        onPanResponderGrant: onGrant,
-        onPanResponderMove: (_event, gesture) => {
-          const state = latestRef.current;
-          const delta =
-            state.width > 0
-              ? (gesture.dx / state.width) * state.durationMs
-              : 0;
-          move(state, delta, grantRef.current);
-        },
-        onPanResponderRelease: onRelease,
-        onPanResponderTerminate: onRelease,
-      });
+  const handleStartUpdate = useCallback(
+    (snappedAbsMs: number) => {
+      onTrimChange(setTrimStart(trim, snappedAbsMs, durationMs));
+    },
+    [durationMs, onTrimChange, trim],
+  );
 
-    const timer = setTimeout(() => {
-      setResponders({
-        start: make((state, delta, grant) =>
-          state.onTrimChange(
-            setTrimStart(
-              state.trim,
-              grant.trim.startMs + delta,
-              state.durationMs,
-            ),
-          ),
-        ),
-        end: make((state, delta, grant) =>
-          state.onTrimChange(
-            setTrimEnd(
-              state.trim,
-              grant.trim.endMs + delta,
-              state.durationMs,
-            ),
-          ),
-        ),
-        body: make((state, delta, grant) =>
-          state.onTrimChange(
-            shiftTrimWindow(grant.trim, delta, state.durationMs),
-          ),
-        ),
-        playhead: make((state, delta, grant) =>
-          state.onPlayheadChange(
-            snapToStep(
-              clampPlayhead(grant.playheadMs + delta, state.trim),
-            ),
-          ),
-        ),
-      });
-    }, 0);
+  const handleEndUpdate = useCallback(
+    (snappedAbsMs: number) => {
+      onTrimChange(setTrimEnd(trim, snappedAbsMs, durationMs));
+    },
+    [durationMs, onTrimChange, trim],
+  );
 
-    return () => clearTimeout(timer);
-  }, []);
+  const handleBodyUpdate = useCallback(
+    (snappedStartMs: number) => {
+      // Re-derive the window from the grant start so the drag stays absolute
+      // (no accumulation error across re-renders mid-gesture).
+      const grant = { startMs: grantStartSV.get(), endMs: grantEndSV.get() };
+      const delta = snappedStartMs - grant.startMs;
+      onTrimChange(shiftTrimWindow(grant, delta, durationMs));
+    },
+    [durationMs, grantEndSV, grantStartSV, onTrimChange],
+  );
+
+  const handlePlayheadUpdate = useCallback(
+    (snappedAbsMs: number) => {
+      onPlayheadChange(snapToStep(clampPlayhead(snappedAbsMs, trim)));
+    },
+    [onPlayheadChange, trim],
+  );
+
+  const startGesture = Gesture.Pan()
+    .hitSlop({ left: 11, right: 11 })
+    .onBegin(() => {
+      "worklet";
+      lastSentSV.set(grantStartSV.get());
+      runOnJS(notifyScrubStart)();
+    })
+    .onUpdate((event) => {
+      "worklet";
+      const w = widthSV.get();
+      if (w <= 0) return;
+      const delta = (event.translationX / w) * durationSV.get();
+      const snapped = snap100(grantStartSV.get() + delta);
+      if (snapped !== lastSentSV.get()) {
+        lastSentSV.set(snapped);
+        runOnJS(handleStartUpdate)(snapped);
+      }
+    })
+    .onEnd(() => {
+      "worklet";
+      runOnJS(notifyScrubEnd)();
+    })
+    .onFinalize(() => {});
+
+  const endGesture = Gesture.Pan()
+    .hitSlop({ left: 11, right: 11 })
+    .onBegin(() => {
+      "worklet";
+      lastSentSV.set(grantEndSV.get());
+      runOnJS(notifyScrubStart)();
+    })
+    .onUpdate((event) => {
+      "worklet";
+      const w = widthSV.get();
+      if (w <= 0) return;
+      const delta = (event.translationX / w) * durationSV.get();
+      const snapped = snap100(grantEndSV.get() + delta);
+      if (snapped !== lastSentSV.get()) {
+        lastSentSV.set(snapped);
+        runOnJS(handleEndUpdate)(snapped);
+      }
+    })
+    .onEnd(() => {
+      "worklet";
+      runOnJS(notifyScrubEnd)();
+    })
+    .onFinalize(() => {});
+
+  const bodyGesture = Gesture.Pan()
+    .onBegin(() => {
+      "worklet";
+      lastSentSV.set(grantStartSV.get());
+      runOnJS(notifyScrubStart)();
+    })
+    .onUpdate((event) => {
+      "worklet";
+      const w = widthSV.get();
+      if (w <= 0) return;
+      const delta = (event.translationX / w) * durationSV.get();
+      const snapped = snap100(grantStartSV.get() + delta);
+      if (snapped !== lastSentSV.get()) {
+        lastSentSV.set(snapped);
+        runOnJS(handleBodyUpdate)(snapped);
+      }
+    })
+    .onEnd(() => {
+      "worklet";
+      runOnJS(notifyScrubEnd)();
+    })
+    .onFinalize(() => {});
+
+  const playheadGesture = Gesture.Pan()
+    .hitSlop({ left: 8, right: 8 })
+    .onBegin(() => {
+      "worklet";
+      lastSentSV.set(grantPlayheadSV.get());
+      runOnJS(notifyScrubStart)();
+    })
+    .onUpdate((event) => {
+      "worklet";
+      const w = widthSV.get();
+      if (w <= 0) return;
+      const delta = (event.translationX / w) * durationSV.get();
+      const snapped = snap100(grantPlayheadSV.get() + delta);
+      if (snapped !== lastSentSV.get()) {
+        lastSentSV.set(snapped);
+        runOnJS(handlePlayheadUpdate)(snapped);
+      }
+    })
+    .onEnd(() => {
+      "worklet";
+      runOnJS(notifyScrubEnd)();
+    })
+    .onFinalize(() => {});
 
   const xFor = (ms: number): number => {
     if (width <= 0 || durationMs <= 0) return 0;
@@ -200,142 +249,185 @@ export function Timeline({
     { name: "decrement", label: t("videoTrim.decrease") },
   ];
 
+  const windowMs = trimDurationMs(trim);
+
   return (
-    <View
-      testID="video-timeline"
-      style={[
-        styles.host,
-        {
-          backgroundColor: theme.color.surfaceMuted,
-          borderRadius: theme.radius.md,
-        },
-      ]}
-      onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
-    >
-      <View style={styles.thumbs}>
-        {Array.from({ length: THUMB_COUNT }, (_, index) => {
-          const thumbnail = thumbnails[index];
-          return thumbnail ? (
-            <Image
-              key={index}
-              source={thumbnail}
-              style={styles.thumb}
-              contentFit="cover"
-            />
-          ) : (
-            <View
-              key={index}
-              style={[
-                styles.thumb,
-                { backgroundColor: theme.color.surfaceSunken },
-              ]}
-            />
-          );
-        })}
-      </View>
-
+    <View testID="video-editor-timeline-wrap">
       <View
-        pointerEvents="none"
-        style={[styles.dim, { left: 0, width: startX }]}
-      />
-      <View
-        pointerEvents="none"
-        style={[styles.dim, { left: endX, right: 0 }]}
-      />
-
-      <View
-        {...(responders?.body.panHandlers ?? {})}
-        testID="video-trim-window"
-        accessibilityRole="adjustable"
-        accessibilityLabel={t("videoTrim.selectedRange")}
-        accessibilityValue={{
-          min: 0,
-          max: durationMs,
-          now: Math.round((trim.startMs + trim.endMs) / 2),
-        }}
-        style={[
-          styles.selection,
-          {
-            left: startX,
-            width: Math.max(1, endX - startX),
-            borderColor: theme.color.primary,
-          },
-        ]}
-      />
-
-      <View
-        {...(responders?.start.panHandlers ?? {})}
-        testID="video-trim-handle-start"
-        accessibilityRole="adjustable"
-        accessibilityLabel={t("videoTrim.trimStart")}
-        accessibilityValue={{ min: 0, max: durationMs, now: trim.startMs }}
-        accessibilityActions={adjustableActions}
-        onAccessibilityAction={(event) => {
-          const delta = event.nativeEvent.actionName === "increment" ? 100 : -100;
-          onTrimChange(setTrimStart(trim, trim.startMs + delta, durationMs));
-        }}
-        hitSlop={{ left: 11, right: 11 }}
-        style={[
-          styles.handle,
-          {
-            left: clampLeft(startX - HANDLE_WIDTH / 2, HANDLE_WIDTH),
-            backgroundColor: theme.color.primary,
-          },
-        ]}
+        testID="video-editor-timeline-readout"
+        style={styles.readout}
+        accessibilityRole="text"
+        accessibilityLabel={`${formatClock(trim.startMs)} to ${formatClock(trim.endMs)}, duration ${formatClock(windowMs)}`}
       >
-        <View style={styles.grip} />
+        <Text
+          variant="caption"
+          color="textSecondary"
+          style={styles.mono}
+          testID="video-editor-trim-start-readout"
+        >
+          {formatClock(trim.startMs)}
+        </Text>
+        <Text variant="caption" color="textTertiary" testID="video-editor-trim-duration-readout">
+          {`${formatClock(windowMs)} selected`}
+        </Text>
+        <Text
+          variant="caption"
+          color="textSecondary"
+          style={styles.mono}
+          testID="video-editor-trim-end-readout"
+        >
+          {formatClock(trim.endMs)}
+        </Text>
       </View>
-
       <View
-        {...(responders?.end.panHandlers ?? {})}
-        testID="video-trim-handle-end"
-        accessibilityRole="adjustable"
-        accessibilityLabel={t("videoTrim.trimEnd")}
-        accessibilityValue={{ min: 0, max: durationMs, now: trim.endMs }}
-        accessibilityActions={adjustableActions}
-        onAccessibilityAction={(event) => {
-          const delta = event.nativeEvent.actionName === "increment" ? 100 : -100;
-          onTrimChange(setTrimEnd(trim, trim.endMs + delta, durationMs));
-        }}
-        hitSlop={{ left: 11, right: 11 }}
+        testID="video-editor-timeline"
         style={[
-          styles.handle,
+          styles.host,
           {
-            left: clampLeft(endX - HANDLE_WIDTH / 2, HANDLE_WIDTH),
-            backgroundColor: theme.color.primary,
+            backgroundColor: theme.color.surfaceMuted,
+            borderRadius: theme.radius.md,
           },
         ]}
+        onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
       >
-        <View style={styles.grip} />
-      </View>
+        <View style={styles.thumbs}>
+          {Array.from({ length: THUMB_COUNT }, (_, index) => {
+            const thumbnail = thumbnails[index];
+            return thumbnail ? (
+              <Image
+                key={index}
+                source={thumbnail}
+                style={styles.thumb}
+                contentFit="cover"
+              />
+            ) : (
+              <View
+                key={index}
+                style={[
+                  styles.thumb,
+                  { backgroundColor: theme.color.surfaceSunken },
+                ]}
+              />
+            );
+          })}
+        </View>
 
-      <View
-        {...(responders?.playhead.panHandlers ?? {})}
-        testID="video-playhead"
-        accessibilityRole="adjustable"
-        accessibilityLabel={t("videoTrim.playhead")}
-        accessibilityValue={{ min: 0, max: durationMs, now: playheadMs }}
-        accessibilityActions={adjustableActions}
-        onAccessibilityAction={(event) => {
-          const delta = event.nativeEvent.actionName === "increment" ? 100 : -100;
-          onPlayheadChange(
-            snapToStep(clampPlayhead(playheadMs + delta, trim)),
-          );
-        }}
-        hitSlop={{ left: 8, right: 8 }}
-        style={[
-          styles.playhead,
-          {
-            left: clampLeft(playheadX - PLAYHEAD_WIDTH / 2, PLAYHEAD_WIDTH),
-            backgroundColor: "white",
-          },
-        ]}
-      />
+        <View
+          pointerEvents="none"
+          style={[styles.dim, { left: 0, width: startX }]}
+        />
+        <View
+          pointerEvents="none"
+          style={[styles.dim, { left: endX, right: 0 }]}
+        />
+
+        <GestureDetector gesture={bodyGesture}>
+          <View
+            testID="video-editor-trim-window"
+            accessibilityRole="adjustable"
+            accessibilityLabel={t("videoTrim.selectedRange")}
+            accessibilityValue={{
+              min: 0,
+              max: durationMs,
+              now: Math.round((trim.startMs + trim.endMs) / 2),
+            }}
+            style={[
+              styles.selection,
+              {
+                left: startX,
+                width: Math.max(1, endX - startX),
+                borderColor: theme.color.primary,
+              },
+            ]}
+          />
+        </GestureDetector>
+
+        <GestureDetector gesture={startGesture}>
+          <View
+            testID="video-editor-trim-handle-start"
+            accessibilityRole="adjustable"
+            accessibilityLabel={t("videoTrim.trimStart")}
+            accessibilityValue={{ min: 0, max: durationMs, now: trim.startMs }}
+            accessibilityActions={adjustableActions}
+            onAccessibilityAction={(event) => {
+              const delta = event.nativeEvent.actionName === "increment" ? 100 : -100;
+              onTrimChange(setTrimStart(trim, trim.startMs + delta, durationMs));
+            }}
+            hitSlop={{ left: 11, right: 11 }}
+            style={[
+              styles.handle,
+              {
+                left: clampLeft(startX - HANDLE_WIDTH / 2, HANDLE_WIDTH),
+                backgroundColor: theme.color.primary,
+              },
+            ]}
+          >
+            <View style={styles.grip} />
+          </View>
+        </GestureDetector>
+
+        <GestureDetector gesture={endGesture}>
+          <View
+            testID="video-editor-trim-handle-end"
+            accessibilityRole="adjustable"
+            accessibilityLabel={t("videoTrim.trimEnd")}
+            accessibilityValue={{ min: 0, max: durationMs, now: trim.endMs }}
+            accessibilityActions={adjustableActions}
+            onAccessibilityAction={(event) => {
+              const delta = event.nativeEvent.actionName === "increment" ? 100 : -100;
+              onTrimChange(setTrimEnd(trim, trim.endMs + delta, durationMs));
+            }}
+            hitSlop={{ left: 11, right: 11 }}
+            style={[
+              styles.handle,
+              {
+                left: clampLeft(endX - HANDLE_WIDTH / 2, HANDLE_WIDTH),
+                backgroundColor: theme.color.primary,
+              },
+            ]}
+          >
+            <View style={styles.grip} />
+          </View>
+        </GestureDetector>
+
+        <GestureDetector gesture={playheadGesture}>
+          <View
+            testID="video-editor-playhead"
+            accessibilityRole="adjustable"
+            accessibilityLabel={t("videoTrim.playhead")}
+            accessibilityValue={{ min: 0, max: durationMs, now: playheadMs }}
+            accessibilityActions={adjustableActions}
+            onAccessibilityAction={(event) => {
+              const delta = event.nativeEvent.actionName === "increment" ? 100 : -100;
+              onPlayheadChange(
+                snapToStep(clampPlayhead(playheadMs + delta, trim)),
+              );
+            }}
+            hitSlop={{ left: 8, right: 8 }}
+            style={[
+              styles.playhead,
+              {
+                left: clampLeft(playheadX - PLAYHEAD_WIDTH / 2, PLAYHEAD_WIDTH),
+                backgroundColor: MEDIA_FOREGROUND,
+              },
+            ]}
+          />
+        </GestureDetector>
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  readout: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingBottom: 6,
+  },
+  mono: {
+    fontVariant: ["tabular-nums"],
+  },
   host: {
     height: 72,
     overflow: "hidden",
@@ -357,7 +449,7 @@ const styles = StyleSheet.create({
     position: "absolute",
     top: 0,
     bottom: 0,
-    backgroundColor: "black",
+    backgroundColor: MEDIA_SCRIM,
     opacity: 0.55,
   },
   selection: {
@@ -378,7 +470,7 @@ const styles = StyleSheet.create({
     width: 3,
     height: 24,
     borderRadius: 2,
-    backgroundColor: "white",
+    backgroundColor: MEDIA_FOREGROUND,
   },
   playhead: {
     position: "absolute",
@@ -389,3 +481,4 @@ const styles = StyleSheet.create({
     opacity: 0.9,
   },
 });
+

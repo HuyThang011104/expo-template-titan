@@ -126,7 +126,7 @@ describe("video draft store", () => {
     expect(JSON.parse(raw as string)).toMatchObject({
       id: draft.id,
       userId: USER_ID,
-      lastStep: "trim",
+      lastStep: "edit",
       schemaVersion: 1,
     });
     expect(fake.dirs.has(store.paths(USER_ID, draft.id).directory)).toBe(true);

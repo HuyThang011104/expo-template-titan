@@ -13,7 +13,7 @@ export type VideoComposerParams = {
   mode?: VideoComposerMode;
 };
 
-export type VideoDraftLastStep = "trim" | "edit" | "publish";
+export type VideoDraftLastStep = "edit" | "publish";
 
 export type VideoRotationDegrees = 0 | 90 | 180 | 270;
 

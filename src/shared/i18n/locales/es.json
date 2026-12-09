@@ -123,6 +123,7 @@
     "toolSticker": "Sticker",
     "toolDraw": "Dibujar",
     "toolAudio": "Audio",
+    "toolTrim": "Recortar",
     "fitCover": "Ajuste: cubrir",
     "fitContain": "Ajuste: contener",
     "stageLabel": "Vista previa del video",
@@ -138,6 +139,7 @@
       "DRAWING_STROKE_LIMIT": "Puedes dibujar hasta 100 trazos.",
       "DRAWING_POINT_LIMIT": "Este trazo tiene demasiado detalle. Prueba uno más corto.",
       "DRAWING_TOTAL_POINT_LIMIT": "El dibujo tiene demasiado detalle.",
+      "DRAWING_LEGACY": "Este borrador tiene un dibujo antiguo. Puedes conservarlo o eliminarlo.",
       "DEFAULT": "Ese cambio supera un límite de capas."
     }
   },

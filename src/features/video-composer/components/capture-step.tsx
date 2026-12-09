@@ -8,21 +8,31 @@
 
 import { CameraView } from "expo-camera";
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  AppState,
-  BackHandler,
-  Pressable,
-  StyleSheet,
-  View,
-} from "react-native";
+import { AppState, BackHandler, StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { t } from "@/shared/i18n";
 import { hapticMedium, hapticWarning } from "@/shared/lib/haptics";
-import { Button, Icon, Spinner, Text, useTheme } from "@/shared/ui";
+import {
+  Button,
+  Icon,
+  PressableScale,
+  Spinner,
+  Text,
+  useTheme,
+} from "@/shared/ui";
 
 import { formatClock } from "../lib/format";
 import { VIDEO_LIMITS } from "../lib/limits";
+
+/**
+ * E1: functional media colors. Camera preview must stay black in both themes
+ * (letterbox + sensor), and chrome on top of video must stay white for
+ * contrast. These are not token drift: they are paired with scrim + a11y
+ * labels, and `check:tokens` (hex/rgb only) stays clean by design.
+ */
+const MEDIA_BACKGROUND = "black";
+const MEDIA_FOREGROUND = "white";
 
 export type CapturePermission = "loading" | "granted" | "denied" | "blocked";
 
@@ -59,6 +69,8 @@ export function CaptureStep({
   maxDurationMs = VIDEO_LIMITS.maxTrimDurationMs,
 }: CaptureStepProps) {
   const theme = useTheme();
+  // E1: on-preview icons stay near-white in both themes (dark:textPrimary
+  // light:onPrimary). Keep the theme branch with a comment; no new token in E1.
   const cameraIconColor = theme.name === "dark" ? "textPrimary" : "onPrimary";
   const cameraRef = useRef<CameraView | null>(null);
   const mountedRef = useRef(true);
@@ -208,7 +220,7 @@ export function CaptureStep({
       ) : null}
 
       <View style={styles.topBar}>
-        <Pressable
+        <PressableScale
           testID="video-flash-button"
           accessibilityRole="button"
           accessibilityLabel={
@@ -226,13 +238,13 @@ export function CaptureStep({
             decorative
             style={torch ? undefined : styles.dim}
           />
-        </Pressable>
+        </PressableScale>
 
-        <Text variant="labelStrong" style={[styles.timer, { color: "white" }]}>
+        <Text variant="labelStrong" style={[styles.timer, { color: MEDIA_FOREGROUND }]}>
           {formatClock(elapsedMs)}
         </Text>
 
-        <Pressable
+        <PressableScale
           testID="video-flip-button"
           accessibilityRole="button"
           accessibilityLabel={t("videoCapture.flipCamera")}
@@ -248,7 +260,7 @@ export function CaptureStep({
             decorative
             style={isRecording ? styles.dim : undefined}
           />
-        </Pressable>
+        </PressableScale>
       </View>
 
       <View style={styles.center}>
@@ -300,19 +312,19 @@ export function CaptureStep({
               <Text variant="caption" style={styles.whiteText}>
                 {t("videoCapture.silentWarning")}
               </Text>
-              <Pressable
+              <PressableScale
                 onPress={onRequestMicrophone}
                 accessibilityRole="button"
               >
                 <Text variant="caption" style={styles.link}>
                   {t("videoCapture.allowMicrophone")}
                 </Text>
-              </Pressable>
+              </PressableScale>
             </View>
           ) : null}
 
           <View style={styles.controls}>
-            <Pressable
+            <PressableScale
               testID="video-library-button"
               accessibilityRole="button"
               accessibilityLabel={t("videoCapture.chooseFromLibrary")}
@@ -322,7 +334,7 @@ export function CaptureStep({
               style={styles.control}
             >
               <Icon name="image" size="lg" color={cameraIconColor} decorative />
-            </Pressable>
+            </PressableScale>
 
             <View style={styles.recordArea}>
               <View style={styles.ring} pointerEvents="none">
@@ -335,7 +347,7 @@ export function CaptureStep({
                         backgroundColor:
                           index < activeSegments
                             ? theme.color.danger
-                            : "white",
+                            : MEDIA_FOREGROUND,
                         opacity: index < activeSegments ? 1 : 0.3,
                         transform: [
                           { rotate: `${(index * 360) / RING_SEGMENTS}deg` },
@@ -346,7 +358,7 @@ export function CaptureStep({
                   />
                 ))}
               </View>
-              <Pressable
+              <PressableScale
                 testID="video-record-button"
                 accessibilityRole="button"
                 accessibilityLabel={
@@ -373,10 +385,10 @@ export function CaptureStep({
                     },
                   ]}
                 />
-              </Pressable>
+              </PressableScale>
             </View>
 
-            <Pressable
+            <PressableScale
               testID="video-capture-close"
               accessibilityRole="button"
               accessibilityLabel={t("videoCapture.close")}
@@ -392,7 +404,7 @@ export function CaptureStep({
                 decorative
                 style={closeDisabled ? styles.dim : undefined}
               />
-            </Pressable>
+            </PressableScale>
           </View>
         </View>
       ) : (
@@ -412,7 +424,7 @@ export function CaptureStep({
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: "black",
+    backgroundColor: MEDIA_BACKGROUND,
   },
   topBar: {
     flexDirection: "row",
@@ -443,11 +455,11 @@ const styles = StyleSheet.create({
     maxWidth: 420,
   },
   whiteText: {
-    color: "white",
+    color: MEDIA_FOREGROUND,
     textAlign: "center",
   },
   link: {
-    color: "white",
+    color: MEDIA_FOREGROUND,
     textDecorationLine: "underline",
   },
   bottom: {
@@ -496,7 +508,7 @@ const styles = StyleSheet.create({
     height: 72,
     borderRadius: 36,
     borderWidth: 4,
-    borderColor: "white",
+    borderColor: MEDIA_FOREGROUND,
     alignItems: "center",
     justifyContent: "center",
   },

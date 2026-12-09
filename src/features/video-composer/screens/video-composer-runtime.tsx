@@ -25,10 +25,9 @@ import {
   CaptureStep,
   type CapturePermission,
 } from "../components/capture-step";
-import { EditStep } from "../components/edit-step";
 import { PublishStep } from "../components/publish-step";
-import { TrimStep } from "../components/trim-step";
 import { useVideoDraft } from "../hooks/use-video-draft";
+import { EditorScreen } from "./editor-screen";
 import {
   ageBucket,
   durationBucket,
@@ -190,9 +189,10 @@ function VideoComposerRuntimeInner({
     dismissComposer();
   }, [discard]);
 
-  // Resume rule (§9.4): a draft saved on the publish step without a usable
-  // export lands back on Edit instead of pretending it can post. Only the
-  // first load is adjusted; navigating to Publish afterwards is intentional.
+  // Resume rule (§9.4 + E3): a draft saved on publish without a usable
+  // export lands back on Edit. Legacy "trim" drafts are already migrated to
+  // "edit" by `validateVideoDraft`, so no trim branch remains here.
+  // Only the first load is adjusted.
   useEffect(() => {
     if (resumeAdjustedRef.current) return;
     if (!draft) return;
@@ -304,7 +304,7 @@ function VideoComposerRuntimeInner({
           durationBucket: durationBucket(metadata.durationMs),
           resolutionBucket: resolutionBucket(metadata.width, metadata.height),
         });
-        trackEvent(ANALYTICS_EVENTS.videoDraftSaved, { step: "trim" });
+        trackEvent(ANALYTICS_EVENTS.videoDraftSaved, { step: "edit" });
         setShowCapture(false);
       } catch (failure) {
         // Before validation the folder only holds our unindexed copy. After
@@ -388,62 +388,6 @@ function VideoComposerRuntimeInner({
   }
 
   if (draft && !showCapture) {
-    if (draft.lastStep === "trim") {
-      return (
-        <View style={styles.root}>
-          <TrimStep
-            source={draft.source}
-            trim={draft.trim}
-            coverTimeMs={draft.cover.timeMs}
-            coverCustom={draft.cover.custom}
-            onTrimChange={(trim) => {
-              handleDraftUpdate((current) => ({ ...current, trim }));
-            }}
-            onCoverChange={(timeMs) => {
-              handleDraftUpdate((current) => ({
-                ...current,
-                cover: { timeMs, custom: true },
-                coverMediaId: null,
-              }));
-            }}
-            onCoverCustomChange={(custom) => {
-              handleDraftUpdate((current) => ({
-                ...current,
-                cover: { ...current.cover, custom },
-                ...(custom ? {} : { coverMediaId: null }),
-              }));
-            }}
-            onNext={() => {
-              trackEvent(ANALYTICS_EVENTS.videoTrimCommitted, {
-                durationBucket: durationBucket(
-                  draft.trim.endMs - draft.trim.startMs,
-                ),
-              });
-              changeStep("edit");
-            }}
-            onBack={() => setShowCapture(true)}
-            busy={busy}
-          />
-          {saveError ? (
-            <View
-              style={[
-                styles.banner,
-                {
-                  backgroundColor: theme.color.dangerSoft,
-                  borderRadius: theme.radius.md,
-                },
-              ]}
-              testID="video-draft-save-error"
-            >
-              <Text variant="caption" color="danger">
-                {saveError.message}
-              </Text>
-            </View>
-          ) : null}
-        </View>
-      );
-    }
-
     if (draft.lastStep === "publish") {
       return (
         <PublishStep
@@ -455,7 +399,10 @@ function VideoComposerRuntimeInner({
           flush={flush}
           onBack={() => changeStep("edit")}
           onClose={handleClose}
-          onChangeCover={() => changeStep("trim")}
+          // E3 interim: cover sheet moves to Publish in E4. Until then,
+          // "change cover" lands on the Editor hub instead of the removed
+          // trim screen (no crash, no dead end).
+          onChangeCover={() => changeStep("edit")}
           onUseSystemCover={() => {
             handleDraftUpdate((current) => ({
               ...current,
@@ -473,11 +420,18 @@ function VideoComposerRuntimeInner({
     }
 
     return (
-      <EditStep
+      <EditorScreen
         draft={draft}
         update={handleDraftUpdate}
-        onBack={() => changeStep("trim")}
-        onNext={() => changeStep("publish")}
+        onBack={() => setShowCapture(true)}
+        onNext={() => {
+          trackEvent(ANALYTICS_EVENTS.videoTrimCommitted, {
+            durationBucket: durationBucket(
+              draft.trim.endMs - draft.trim.startMs,
+            ),
+          });
+          changeStep("publish");
+        }}
         onClose={handleClose}
         saveErrorMessage={saveError?.message ?? null}
         audioWarning={audioWarning}

@@ -123,6 +123,7 @@
     "toolSticker": "Sticker",
     "toolDraw": "Draw",
     "toolAudio": "Audio",
+    "toolTrim": "Trim",
     "fitCover": "Fit: cover",
     "fitContain": "Fit: contain",
     "stageLabel": "Video preview",
@@ -138,6 +139,7 @@
       "DRAWING_STROKE_LIMIT": "You can draw up to 100 strokes.",
       "DRAWING_POINT_LIMIT": "This stroke is too detailed. Try a shorter stroke.",
       "DRAWING_TOTAL_POINT_LIMIT": "The drawing is too detailed.",
+      "DRAWING_LEGACY": "This draft has an old drawing. You can keep it or remove it.",
       "DEFAULT": "That change would exceed an overlay limit."
     }
   },

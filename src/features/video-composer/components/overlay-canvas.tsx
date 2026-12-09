@@ -8,7 +8,7 @@
  */
 
 import { Canvas, Image } from "react-native-skia";
-import { Pressable, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import {
   runOnJS,
@@ -20,11 +20,11 @@ import {
   type FrameDrawer,
   type VideoComposition,
 } from "react-native-skia-webgpu-video";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { SharedValue } from "react-native-reanimated";
 
 import { t } from "@/shared/i18n";
-import { Icon, useTheme } from "@/shared/ui";
+import { Icon, PressableScale, useTheme } from "@/shared/ui";
 
 import type {
   VideoDraftOverlays,
@@ -62,6 +62,9 @@ export type OverlayCanvasProps = {
   onSelect: (id: string | null) => void;
   onCommit: () => void;
   onEditText: (id: string) => void;
+  /** E3: hub seeks the Skia preview from the trim panel. Optional for compat. */
+  onPlayer?: (player: { seekTo: (time: number) => void } | null) => void;
+  testID?: string;
 };
 
 export function OverlayCanvas({
@@ -76,6 +79,8 @@ export function OverlayCanvas({
   onSelect,
   onCommit,
   onEditText,
+  onPlayer,
+  testID,
 }: OverlayCanvasProps) {
   const theme = useTheme();
   const reduceMotion = useReducedMotion();
@@ -92,6 +97,10 @@ export function OverlayCanvas({
     isLooping: true,
     drawWhenPaused: [liveOverlays as unknown as SharedValue<unknown>],
   });
+
+  useEffect(() => {
+    onPlayer?.(player ?? null);
+  }, [onPlayer, player]);
 
   const beginGesture = (
     pointX: number,
@@ -238,7 +247,7 @@ export function OverlayCanvas({
   };
 
   return (
-    <View style={styles.root} testID="video-stage">
+    <View style={styles.root} testID={testID ?? "video-stage"}>
       <View
         style={{ width, height }}
         accessible
@@ -274,13 +283,13 @@ export function OverlayCanvas({
         ) : null}
       </View>
 
-      <Pressable
+      <PressableScale
         accessibilityRole="button"
         accessibilityLabel={
           isPlaying ? t("videoTrim.pause") : t("videoTrim.play")
         }
         onPress={togglePlayback}
-        testID="video-edit-play"
+        testID="video-editor-play"
         style={[
           styles.playButton,
           {
@@ -294,7 +303,7 @@ export function OverlayCanvas({
           color="textInverse"
           decorative
         />
-      </Pressable>
+      </PressableScale>
 
       {fit === "contain" ? (
         <View pointerEvents="none" style={styles.fitBadge}>

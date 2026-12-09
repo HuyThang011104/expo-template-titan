@@ -123,6 +123,7 @@
     "toolSticker": "Nhãn dán",
     "toolDraw": "Vẽ",
     "toolAudio": "Âm thanh",
+    "toolTrim": "Cắt",
     "fitCover": "Khung: phủ kín",
     "fitContain": "Khung: vừa",
     "stageLabel": "Xem trước video",
@@ -138,6 +139,7 @@
       "DRAWING_STROKE_LIMIT": "Chỉ được vẽ tối đa 100 nét.",
       "DRAWING_POINT_LIMIT": "Nét vẽ quá chi tiết. Hãy vẽ nét ngắn hơn.",
       "DRAWING_TOTAL_POINT_LIMIT": "Hình vẽ quá chi tiết.",
+      "DRAWING_LEGACY": "Bản nháp có nét vẽ cũ. Bạn có thể giữ hoặc xóa.",
       "DEFAULT": "Thao tác này vượt giới hạn lớp phủ."
     }
   },

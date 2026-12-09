@@ -215,7 +215,9 @@ export function createVideoDraft(input: CreateVideoDraftInput): VideoDraft {
     clientPostId: input.clientPostId ?? createDraftId(),
     createdAt: timestamp,
     updatedAt: timestamp,
-    lastStep: "trim",
+    // E3: new drafts open the Editor hub directly; legacy "trim" drafts are
+    // migrated to "edit" in `validateVideoDraft` below.
+    lastStep: "edit",
     source: input.source,
     trim: input.trim,
     cover: { timeMs: 0, custom: false },
@@ -238,7 +240,13 @@ export function validateVideoDraft(value: unknown): VideoDraft {
       result.error.issues[0]?.message ?? undefined,
     );
   }
-  return result.data;
+  // E3: the trim screen is gone; hub owns trim. Legacy drafts migrate.
+  // The zod schema still accepts "trim" so old JSON parses; the cast below
+  // narrows to the new `VideoDraftLastStep` ("edit" | "publish").
+  if (result.data.lastStep === "trim") {
+    return { ...result.data, lastStep: "edit" } as VideoDraft;
+  }
+  return result.data as VideoDraft;
 }
 
 function schemaVersionOf(value: unknown): number | null {

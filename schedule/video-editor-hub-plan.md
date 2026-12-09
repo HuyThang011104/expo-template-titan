@@ -241,9 +241,9 @@ Device QA mỗi PR Editor: iPhone + Pixel, light/dark, 360–430pt, reduce-motio
 
 | Mục | Trạng thái | Size | Ghi chú |
 |---|---|---|---|
-| E1 — Chrome + stepper + token | [ ] | S | Nền cho hub |
-| E2 — Timeline rewrite | [ ] | M | Gesture, không PanResponder |
-| E3 — Editor-hub (gộp Trim+Edit) | [ ] | L | PR lõi, toolbar dọc, trim toggle, bỏ Draw mới |
+| E1 — Chrome + stepper + token | [x] | S | Nền cho hub — xong |
+| E2 — Timeline rewrite | [x] | M | Gesture, không PanResponder — xong |
+| E3 — Editor-hub (gộp Trim+Edit) | [x] | L | PR lõi, toolbar dọc, trim toggle, bỏ Draw mới — xong |
 | E4 — Cover chỉ ở Publish | [ ] | S | 1 nơi duy nhất |
 | E5 — Audio/Text/Sticker native | [ ] | M | Slider + keyboard + a11y |
 | E6 — Capture/Publish khớp + e2e | [ ] | M | Đóng flow TikTok 3 màn |
