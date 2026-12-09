@@ -72,8 +72,13 @@ export function startQueryPersistence(): void {
     });
     // `persistQueryClient` restores asynchronously, so a synchronous try/catch
     // cannot prevent a malformed legacy snapshot from becoming unhandled.
-    void restorePromise.catch(() => {
-      logger.warn("[query] cache restore failed", { key: PERSIST_KEY });
+    // Log the cause: a sqlite open/migrate failure here means first-launch
+    // DB init raced — see `shared/storage/db/client.ts` single-flight.
+    void restorePromise.catch((error: unknown) => {
+      logger.warn("[query] cache restore failed", {
+        key: PERSIST_KEY,
+        error: error instanceof Error ? error.message : String(error),
+      });
     });
   } catch {
     logger.warn("[query] persistence disabled", { key: PERSIST_KEY });
