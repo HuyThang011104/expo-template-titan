@@ -9,15 +9,19 @@
 import { CameraView } from "expo-camera";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState, BackHandler, StyleSheet, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import {
+  SafeAreaView,
+  useSafeAreaInsets,
+} from "react-native-safe-area-context";
 
 import { t } from "@/shared/i18n";
 import { hapticMedium, hapticWarning } from "@/shared/lib/haptics";
 import {
   Button,
+  EmptyState,
   Icon,
+  LoadingState,
   PressableScale,
-  Spinner,
   Text,
   useTheme,
 } from "@/shared/ui";
@@ -69,6 +73,7 @@ export function CaptureStep({
   maxDurationMs = VIDEO_LIMITS.maxTrimDurationMs,
 }: CaptureStepProps) {
   const theme = useTheme();
+  const insets = useSafeAreaInsets();
   // E1: on-preview icons stay near-white in both themes (dark:textPrimary
   // light:onPrimary). Keep the theme branch with a comment; no new token in E1.
   const cameraIconColor = theme.name === "dark" ? "textPrimary" : "onPrimary";
@@ -219,6 +224,30 @@ export function CaptureStep({
         />
       ) : null}
 
+      {/* E6: translucent scrims so chrome stays legible over any frame. */}
+      <View
+        pointerEvents="none"
+        testID="video-capture-scrim-top"
+        style={[
+          styles.scrimTop,
+          {
+            height: insets.top + 76,
+            backgroundColor: theme.color.overlay,
+          },
+        ]}
+      />
+      <View
+        pointerEvents="none"
+        testID="video-capture-scrim-bottom"
+        style={[
+          styles.scrimBottom,
+          {
+            height: 240,
+            backgroundColor: theme.color.overlay,
+          },
+        ]}
+      />
+
       <View style={styles.topBar}>
         <PressableScale
           testID="video-flash-button"
@@ -265,35 +294,53 @@ export function CaptureStep({
 
       <View style={styles.center}>
         {cameraPermission === "loading" ? (
-          <View style={[styles.permission, { gap: theme.space[3] }]}>
-            <Spinner />
-            <Text variant="body" style={styles.whiteText}>
+          <View
+            style={[
+              styles.permissionCard,
+              {
+                backgroundColor: theme.color.surface,
+                borderRadius: theme.radius.lg,
+                gap: theme.space[2],
+              },
+            ]}
+            testID="video-capture-loading"
+          >
+            <LoadingState label={t("videoCapture.cameraLoading")} />
+            <Text variant="body" color="textSecondary" style={styles.cardText}>
               {t("videoCapture.cameraLoading")}
             </Text>
           </View>
         ) : null}
 
         {cameraPermission === "denied" || cameraPermission === "blocked" ? (
-          <View style={[styles.permission, { gap: theme.space[3] }]}>
-            <Text variant="title" style={styles.whiteText}>
-              {t("videoCapture.cameraDeniedTitle")}
-            </Text>
-            <Text variant="body" style={styles.whiteText}>
-              {cameraPermission === "blocked"
-                ? t("videoCapture.cameraBlockedBody")
-                : t("videoCapture.cameraDeniedBody")}
-            </Text>
-            <Button
-              title={
+          <View
+            style={[
+              styles.permissionCard,
+              {
+                backgroundColor: theme.color.surface,
+                borderRadius: theme.radius.lg,
+              },
+            ]}
+          >
+            <EmptyState
+              icon="camera"
+              title={t("videoCapture.cameraDeniedTitle")}
+              description={
+                cameraPermission === "blocked"
+                  ? t("videoCapture.cameraBlockedBody")
+                  : t("videoCapture.cameraDeniedBody")
+              }
+              actionLabel={
                 cameraPermission === "blocked"
                   ? t("videoCapture.openSettings")
                   : t("videoCapture.allowCamera")
               }
-              onPress={
+              onAction={
                 cameraPermission === "blocked"
                   ? onOpenSettings
                   : onRequestCamera
               }
+              testID="video-capture-permission"
             />
             <Button
               title={t("videoCapture.chooseFromLibrary")}
@@ -426,6 +473,18 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: MEDIA_BACKGROUND,
   },
+  scrimTop: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+  },
+  scrimBottom: {
+    position: "absolute",
+    bottom: 0,
+    left: 0,
+    right: 0,
+  },
   topBar: {
     flexDirection: "row",
     alignItems: "center",
@@ -450,9 +509,15 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  permission: {
-    paddingHorizontal: 24,
+  permissionCard: {
+    marginHorizontal: 24,
     maxWidth: 420,
+    width: "100%",
+    padding: 16,
+    gap: 12,
+  },
+  cardText: {
+    textAlign: "center",
   },
   whiteText: {
     color: MEDIA_FOREGROUND,

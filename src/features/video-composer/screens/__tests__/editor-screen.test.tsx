@@ -72,7 +72,10 @@ jest.mock("../../components/trim-panel", () => {
   const { View } = jest.requireActual<typeof import("react-native")>("react-native");
   return {
     TrimPanel: ({ onClose }: { onClose: () => void }) =>
-      React.createElement(View, { testID: "mock-trim-panel", onClose }),
+      React.createElement(View, {
+        testID: "mock-trim-panel",
+        onClose,
+      } as unknown as Record<string, unknown>),
   };
 });
 

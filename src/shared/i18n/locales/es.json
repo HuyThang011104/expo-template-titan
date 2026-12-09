@@ -241,6 +241,9 @@
     "notExportedBody": "El video se exportará al publicar.",
     "offline": "Conéctate para publicar. Tu borrador está a salvo.",
     "duplicateWarning": "Editar tras un fallo de publicación puede crear una publicación duplicada.",
+    "leaveBusyTitle": "¿Salir mientras se publica?",
+    "leaveBusyBody": "La exportación o subida se detendrá, pero tu borrador está a salvo.",
+    "leaveBusyLeave": "Salir",
     "errors": {
       "AUTH": "La sesión caducó. Inicia sesión y vuelve a intentarlo.",
       "FORBIDDEN": "No puedes publicar este video.",

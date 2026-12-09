@@ -1,14 +1,15 @@
-# Maestro E2E — video composer entry (VC1.2 entry + VC1.4 capture shell).
+# Maestro E2E — video composer entry (E6: Capture / Editor-hub / Publish).
 #
 # 1. Sign in (mock) and open the Create menu
 # 2. Choose Video — only enabled when the native engine is available
 # 3. Clear the camera permission prompt when it appears
-# 4. The capture stage is visible and can be dismissed
+# 4. The capture stage is visible (scrim + permission card) and dismissible
 #
 # The OS library picker and recording itself are not scripted here: Maestro
 # cannot drive the native picker, and the recorder needs a real camera. The
-# full capture → trim → overlay → export → publish path runs on the device
-# matrix (spec §18.4/§18.5) and through the mock-API unit/component suites.
+# full Capture → Editor-hub → Publish path (trim panel, cover sheet, export,
+# busy-leave confirm) runs on the device matrix (spec §18.4/§18.5) and through
+# the mock-API unit/component suites.
 #
 # Run locally: maestro test e2e/flows/video-composer.yaml
 

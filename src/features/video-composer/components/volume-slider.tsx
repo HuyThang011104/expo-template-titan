@@ -1,21 +1,19 @@
 /**
- * Accessible 0..1 volume slider (VC3.2). No external slider dependency:
- * drag with a PanResponder, adjust by 10% with VoiceOver/TalkBack actions.
+ * Accessible 0..1 volume slider (VC3.2, native in E5).
+ *
+ * Native `@expo/ui` slider for the drag gesture (UISlider / Material3, 60fps
+ * on the native thread) wrapped in an `adjustable` node so TalkBack/VoiceOver
+ * adjust by 10% with increment/decrement actions. No JS-driven gesture
+ * responders, no per-frame `setState` in JS.
  */
 
-import { useEffect, useRef, useState } from "react";
-import {
-  PanResponder,
-  StyleSheet,
-  View,
-  type PanResponderInstance,
-} from "react-native";
+import { Slider } from "@expo/ui/community/slider";
+import { StyleSheet, View } from "react-native";
 
 import { t } from "@/shared/i18n";
 import { Text, useTheme } from "@/shared/ui";
 
 const STEP = 0.1;
-const KNOB_SIZE = 22;
 
 function clamp(value: number): number {
   if (!Number.isFinite(value)) return 0;
@@ -23,7 +21,9 @@ function clamp(value: number): number {
 }
 
 function roundToStep(value: number): number {
-  return clamp(Math.round(value / STEP) * STEP);
+  // toFixed(2) kills binary float dust (e.g. 0.55 -> 0.6000000000000001)
+  // so snapped volumes stay exact 10% steps in the draft.
+  return clamp(Number((Math.round(value / STEP) * STEP).toFixed(2)));
 }
 
 export type VolumeSliderProps = {
@@ -42,46 +42,6 @@ export function VolumeSlider({
   disabled = false,
 }: VolumeSliderProps) {
   const theme = useTheme();
-  const [width, setWidth] = useState(0);
-  const [panResponder, setPanResponder] = useState<PanResponderInstance | null>(
-    null,
-  );
-  const latest = useRef({ width, value, onChange, disabled });
-  const grantValue = useRef(value);
-
-  useEffect(() => {
-    latest.current = { width, value, onChange, disabled };
-  }, [disabled, onChange, value, width]);
-
-  // Build the responder once; all live values are read from refs so a parent
-  // re-render never tears down an in-flight gesture.
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setPanResponder(
-        PanResponder.create({
-          onStartShouldSetPanResponder: () => !latest.current.disabled,
-          onMoveShouldSetPanResponder: () => !latest.current.disabled,
-          onPanResponderGrant: (event) => {
-            const current = latest.current;
-            if (current.width <= 0) return;
-            grantValue.current = clamp(
-              event.nativeEvent.locationX / current.width,
-            );
-            current.onChange(roundToStep(grantValue.current));
-          },
-          onPanResponderMove: (_event, gesture) => {
-            const current = latest.current;
-            if (current.width <= 0) return;
-            current.onChange(
-              roundToStep(grantValue.current + gesture.dx / current.width),
-            );
-          },
-        }),
-      );
-    }, 0);
-    return () => clearTimeout(timer);
-  }, []);
-
   const percent = Math.round(clamp(value) * 100);
 
   return (
@@ -95,7 +55,6 @@ export function VolumeSlider({
         </Text>
       </View>
       <View
-        {...(panResponder?.panHandlers ?? {})}
         testID={testID}
         accessibilityRole="adjustable"
         accessibilityLabel={label}
@@ -113,39 +72,18 @@ export function VolumeSlider({
               : value - STEP;
           onChange(roundToStep(next));
         }}
-        onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
-        style={styles.hitArea}
       >
-        <View
-          style={[
-            styles.track,
-            {
-              backgroundColor: theme.color.surfaceMuted,
-              borderRadius: theme.radius.full,
-            },
-          ]}
-        >
-          <View
-            style={[
-              styles.fill,
-              {
-                width: `${percent}%` as `${number}%`,
-                backgroundColor: theme.color.primary,
-                borderRadius: theme.radius.full,
-              },
-            ]}
-          />
-        </View>
-        <View
-          pointerEvents="none"
-          style={[
-            styles.knob,
-            {
-              left: `${percent}%` as `${number}%`,
-              backgroundColor: theme.color.primary,
-              borderColor: theme.color.background,
-            },
-          ]}
+        <Slider
+          value={clamp(value)}
+          minimumValue={0}
+          maximumValue={1}
+          step={STEP}
+          disabled={disabled}
+          minimumTrackTintColor={theme.color.primary}
+          maximumTrackTintColor={theme.color.surfaceMuted}
+          thumbTintColor={theme.color.primary}
+          onValueChange={(next) => onChange(roundToStep(next))}
+          style={styles.slider}
         />
       </View>
     </View>
@@ -163,23 +101,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     justifyContent: "space-between",
   },
-  hitArea: {
+  slider: {
     height: 44,
-    justifyContent: "center",
-  },
-  track: {
-    height: 8,
-    overflow: "hidden",
-  },
-  fill: {
-    height: "100%",
-  },
-  knob: {
-    position: "absolute",
-    width: KNOB_SIZE,
-    height: KNOB_SIZE,
-    marginLeft: -KNOB_SIZE / 2,
-    borderWidth: 2,
-    borderRadius: KNOB_SIZE / 2,
   },
 });

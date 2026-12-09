@@ -11,8 +11,10 @@ export type EditorChromeProps = {
   totalSteps: number;
   onBack: () => void;
   backLabel: string;
+  backDisabled?: boolean;
   onClose?: () => void;
   closeLabel?: string;
+  closeDisabled?: boolean;
   onNext: () => void;
   nextTitle: string;
   nextDisabled?: boolean;
@@ -32,8 +34,10 @@ export function EditorChrome({
   totalSteps,
   onBack,
   backLabel,
+  backDisabled = false,
   onClose,
   closeLabel,
+  closeDisabled = false,
   onNext,
   nextTitle,
   nextDisabled = false,
@@ -60,6 +64,7 @@ export function EditorChrome({
           icon="back"
           accessibilityLabel={backLabel}
           onPress={onBack}
+          disabled={backDisabled}
           testID="video-editor-back"
         />
         {onClose ? (
@@ -67,6 +72,7 @@ export function EditorChrome({
             icon="close"
             accessibilityLabel={closeLabel ?? "Close"}
             onPress={onClose}
+            disabled={closeDisabled}
             testID="video-editor-close"
           />
         ) : null}

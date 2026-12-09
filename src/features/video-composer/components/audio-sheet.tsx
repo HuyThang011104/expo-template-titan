@@ -267,6 +267,7 @@ export function AudioSheet({
           <ScrollView
             style={styles.catalog}
             nestedScrollEnabled
+            keyboardShouldPersistTaps="handled"
             testID="video-music-list"
           >
             <View style={{ gap: theme.space[1] }}>

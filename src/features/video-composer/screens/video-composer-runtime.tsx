@@ -399,17 +399,6 @@ function VideoComposerRuntimeInner({
           flush={flush}
           onBack={() => changeStep("edit")}
           onClose={handleClose}
-          // E3 interim: cover sheet moves to Publish in E4. Until then,
-          // "change cover" lands on the Editor hub instead of the removed
-          // trim screen (no crash, no dead end).
-          onChangeCover={() => changeStep("edit")}
-          onUseSystemCover={() => {
-            handleDraftUpdate((current) => ({
-              ...current,
-              cover: { ...current.cover, custom: false },
-              coverMediaId: null,
-            }));
-          }}
           onPosted={() => {
             void handlePosted();
           }}

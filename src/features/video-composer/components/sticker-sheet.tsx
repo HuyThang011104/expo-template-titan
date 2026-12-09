@@ -8,7 +8,7 @@ import { useMemo, useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 
 import { t } from "@/shared/i18n";
-import { Sheet, Text, useTheme } from "@/shared/ui";
+import { Icon, Sheet, Text, useTheme } from "@/shared/ui";
 
 import {
   OVERLAY_STICKER_ASSETS,
@@ -44,33 +44,38 @@ export function StickerSheet({ visible, onClose, onSelect }: StickerSheetProps) 
     >
       <View style={{ gap: theme.space[3] }}>
         <View style={styles.row}>
-          {OVERLAY_STICKER_PACKS.map((packId) => (
-            <Pressable
-              key={packId}
-              accessibilityRole="button"
-              accessibilityState={{ selected: pack === packId }}
-              accessibilityLabel={t(`videoSticker.pack_${packId}`)}
-              onPress={() => setPack(packId)}
-              testID={`video-sticker-pack-${packId}`}
-              style={[
-                styles.tab,
-                {
-                  backgroundColor:
-                    pack === packId
+          {OVERLAY_STICKER_PACKS.map((packId) => {
+            const selected = pack === packId;
+            return (
+              <Pressable
+                key={packId}
+                accessibilityRole="button"
+                accessibilityState={{ selected }}
+                accessibilityLabel={t(`videoSticker.pack_${packId}`)}
+                onPress={() => setPack(packId)}
+                testID={`video-sticker-pack-${packId}`}
+                style={[
+                  styles.tab,
+                  {
+                    backgroundColor: selected
                       ? theme.color.primary
                       : theme.color.surfaceMuted,
-                  borderRadius: theme.radius.md,
-                },
-              ]}
-            >
-              <Text
-                variant="labelStrong"
-                color={pack === packId ? "onPrimary" : "textSecondary"}
+                    borderRadius: theme.radius.md,
+                  },
+                ]}
               >
-                {t(`videoSticker.pack_${packId}`)}
-              </Text>
-            </Pressable>
-          ))}
+                {selected ? (
+                  <Icon name="check" size="sm" color="onPrimary" decorative />
+                ) : null}
+                <Text
+                  variant="labelStrong"
+                  color={selected ? "onPrimary" : "textSecondary"}
+                >
+                  {t(`videoSticker.pack_${packId}`)}
+                </Text>
+              </Pressable>
+            );
+          })}
         </View>
 
         <View style={styles.grid}>
@@ -112,10 +117,13 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   tab: {
+    flex: 1,
+    flexDirection: "row",
     minHeight: 44,
     paddingHorizontal: 14,
     alignItems: "center",
     justifyContent: "center",
+    gap: 6,
   },
   grid: {
     flexDirection: "row",

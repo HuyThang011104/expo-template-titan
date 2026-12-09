@@ -23,6 +23,14 @@ jest.mock("@/shared/lib/haptics", () => ({
   hapticWarning: jest.fn(),
 }));
 
+jest.mock("react-native-safe-area-context", () => {
+  const actual = jest.requireActual("react-native-safe-area-context");
+  return {
+    ...actual,
+    useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+  };
+});
+
 jest.mock("expo-camera", () => {
   const React = jest.requireActual<typeof import("react")>("react");
   const { View } =
@@ -114,6 +122,29 @@ describe("CaptureStep", () => {
     expect(camera.props.videoBitrate).toBe(8_000_000);
     expect(camera.props.mute).toBe(true);
     expect(screen.getByTestId("video-record-button")).toBeTruthy();
+  });
+
+  it("shows a loading state with scrims while permissions resolve", async () => {
+    await render(
+      <CaptureStep {...props({ cameraPermission: "loading" })} />,
+      { wrapper },
+    );
+
+    expect(screen.getByTestId("video-capture-loading")).toBeTruthy();
+    expect(screen.getByTestId("video-capture-scrim-top")).toBeTruthy();
+    expect(screen.getByTestId("video-capture-scrim-bottom")).toBeTruthy();
+    expect(screen.queryByTestId("video-record-button")).toBeNull();
+  });
+
+  it("renders the permission fallback as an EmptyState card", async () => {
+    await render(
+      <CaptureStep {...props({ cameraPermission: "denied" })} />,
+      { wrapper },
+    );
+
+    expect(screen.getByTestId("video-capture-permission")).toBeTruthy();
+    expect(screen.getByText("Allow camera")).toBeTruthy();
+    expect(screen.getByTestId("video-library-button")).toBeTruthy();
   });
 
   it("runs the timer and auto-stops at 60 seconds", async () => {

@@ -16,6 +16,7 @@ import {
   StyleSheet,
   View,
 } from "react-native";
+import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { t } from "@/shared/i18n";
@@ -102,7 +103,9 @@ export function TextEditorSheet({
       presentationStyle="pageSheet"
       onRequestClose={onCancel}
     >
-      <View
+      <KeyboardAvoidingView
+        behavior="padding"
+        automaticOffset
         style={[
           styles.root,
           {
@@ -225,7 +228,7 @@ export function TextEditorSheet({
             />
           </ControlGroup>
         </ScrollView>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }

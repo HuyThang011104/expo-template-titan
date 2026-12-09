@@ -241,6 +241,9 @@
     "notExportedBody": "The video will export when you post.",
     "offline": "Connect to publish. Your draft is safe.",
     "duplicateWarning": "Editing after a failed publish can create a duplicate post.",
+    "leaveBusyTitle": "Leave while posting?",
+    "leaveBusyBody": "Export or upload stops here, but your draft is safe.",
+    "leaveBusyLeave": "Leave",
     "errors": {
       "AUTH": "Session expired. Sign in and try again.",
       "FORBIDDEN": "You're not allowed to publish this video.",

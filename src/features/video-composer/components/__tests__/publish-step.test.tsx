@@ -4,6 +4,7 @@
  */
 
 import { render, screen, userEvent } from "@testing-library/react-native";
+import { Alert } from "react-native";
 import type { ReactNode } from "react";
 
 import { ThemeProvider } from "@/shared/ui/theme/theme-provider";
@@ -61,6 +62,14 @@ jest.mock("expo-file-system", () => ({
 
 jest.mock("expo-device", () => ({ totalMemory: 8 * 1024 ** 3 }));
 
+jest.mock("react-native-safe-area-context", () => {
+  const actual = jest.requireActual("react-native-safe-area-context");
+  return {
+    ...actual,
+    useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+  };
+});
+
 jest.mock("expo-keep-awake", () => ({ useKeepAwake: jest.fn() }));
 
 jest.mock("@/shared/lib/haptics", () => ({
@@ -105,6 +114,27 @@ jest.mock("../../hooks/use-publish-video", () => ({
     reset: mockPublishState.reset,
   }),
 }));
+
+jest.mock("../cover-sheet", () => {
+  const React = jest.requireActual<typeof import("react")>("react");
+  const { View } =
+    jest.requireActual<typeof import("react-native")>("react-native");
+  return {
+    CoverSheet: (props: {
+      visible: boolean;
+      onSelect: (timeMs: number) => void;
+      onUseSystem: () => void;
+      onClose: () => void;
+    }) =>
+      React.createElement(View, {
+        testID: "video-cover-sheet",
+        visible: props.visible,
+        onSelect: props.onSelect,
+        onUseSystem: props.onUseSystem,
+        onClose: props.onClose,
+      } as unknown as Record<string, unknown>),
+  };
+});
 
 function draft(overrides: Partial<VideoDraft> = {}): VideoDraft {
   return {
@@ -160,11 +190,9 @@ const baseProps = {
   update: jest.fn(),
   saveExport: jest.fn(async () => null),
   saveUpload: jest.fn(async () => null),
-  onUseSystemCover: jest.fn(),
   flush: jest.fn(async () => {}),
   onBack: jest.fn(),
   onClose: jest.fn(),
-  onChangeCover: jest.fn(),
   onPosted: jest.fn(),
 };
 
@@ -179,7 +207,7 @@ describe("PublishStep", () => {
 
     expect(screen.getByTestId("video-publish-offline")).toBeTruthy();
     expect(
-      screen.getByTestId("video-publish-button").props.accessibilityState
+      screen.getByTestId("video-editor-next").props.accessibilityState
         .disabled,
     ).toBe(true);
   });
@@ -191,7 +219,7 @@ describe("PublishStep", () => {
       { wrapper },
     );
 
-    await userEvent.press(screen.getByTestId("video-publish-button"));
+    await userEvent.press(screen.getByTestId("video-editor-next"));
 
     expect(mockExporterState.start).not.toHaveBeenCalled();
     expect(mockPublishState.publish).toHaveBeenCalledWith(
@@ -211,7 +239,7 @@ describe("PublishStep", () => {
       { wrapper },
     );
 
-    await userEvent.press(screen.getByTestId("video-publish-button"));
+    await userEvent.press(screen.getByTestId("video-editor-next"));
 
     expect(mockPublishState.publish).toHaveBeenCalledWith(
       paths.exportFile,
@@ -221,22 +249,51 @@ describe("PublishStep", () => {
   });
 
   it("returns to the system frame from the publish screen", async () => {
-    const onUseSystemCover = jest.fn();
+    const update = jest.fn();
     const custom = {
       ...readyDraft(),
       cover: { timeMs: 0, custom: true },
     };
     await render(
-      <PublishStep
-        {...baseProps}
-        draft={custom}
-        onUseSystemCover={onUseSystemCover}
-      />,
+      <PublishStep {...baseProps} draft={custom} update={update} />,
       { wrapper },
     );
 
     await userEvent.press(screen.getByTestId("video-cover-system"));
-    expect(onUseSystemCover).toHaveBeenCalledTimes(1);
+    expect(update).toHaveBeenCalledTimes(1);
+    const next = (update.mock.calls[0]?.[0] as (d: VideoDraft) => VideoDraft)(
+      custom,
+    );
+    expect(next.cover.custom).toBe(false);
+    expect(next.coverMediaId).toBeNull();
+  });
+
+  it("opens the cover sheet from the summary row without leaving Publish", async () => {
+    await render(<PublishStep {...baseProps} />, { wrapper });
+
+    await userEvent.press(screen.getByTestId("video-cover-change"));
+
+    const sheet = screen.getByTestId("video-cover-sheet");
+    expect(sheet.props.visible).toBe(true);
+  });
+
+  it("selecting a cover frame marks it custom via the draft updater", async () => {
+    const update = jest.fn();
+    const base = readyDraft();
+    await render(<PublishStep {...baseProps} draft={base} update={update} />, {
+      wrapper,
+    });
+
+    await userEvent.press(screen.getByTestId("video-cover-change"));
+    const sheet = screen.getByTestId("video-cover-sheet");
+    sheet.props.onSelect(1500);
+
+    expect(update).toHaveBeenCalledTimes(1);
+    const next = (update.mock.calls[0]?.[0] as (d: VideoDraft) => VideoDraft)(
+      base,
+    );
+    expect(next.cover).toEqual({ timeMs: 1500, custom: true });
+    expect(next.coverMediaId).toBeNull();
   });
 
   it("exports first when there is no usable export", async () => {
@@ -249,7 +306,7 @@ describe("PublishStep", () => {
     });
     await render(<PublishStep {...baseProps} />, { wrapper });
 
-    await userEvent.press(screen.getByTestId("video-publish-button"));
+    await userEvent.press(screen.getByTestId("video-editor-next"));
 
     expect(mockExporterState.start).toHaveBeenCalledTimes(1);
     expect(mockPublishState.publish).toHaveBeenCalledWith(
@@ -265,7 +322,7 @@ describe("PublishStep", () => {
 
     expect(screen.getByTestId("video-export-progress")).toBeTruthy();
     expect(
-      screen.getByTestId("video-publish-button").props.accessibilityState
+      screen.getByTestId("video-editor-next").props.accessibilityState
         .disabled,
     ).toBe(true);
     await userEvent.press(screen.getByTestId("video-export-cancel"));
@@ -278,5 +335,67 @@ describe("PublishStep", () => {
 
     await userEvent.type(screen.getByTestId("video-publish-caption"), "Hi");
     expect(update).toHaveBeenCalled();
+  });
+
+  it("renders the shared chrome with step 3 of 3", async () => {
+    await render(<PublishStep {...baseProps} />, { wrapper });
+
+    expect(screen.getByTestId("video-publish-chrome")).toBeTruthy();
+    expect(screen.getByTestId("video-editor-back")).toBeTruthy();
+    expect(screen.getByTestId("video-editor-next")).toBeTruthy();
+    expect(screen.getByTestId("video-editor-close")).toBeTruthy();
+  });
+
+  it("shows the numeric progress next to the bar", async () => {
+    mockExporterState.status = "exporting";
+    mockExporterState.progress = 0.4;
+    await render(<PublishStep {...baseProps} />, { wrapper });
+
+    expect(screen.getByTestId("video-export-progress-text")).toBeTruthy();
+    expect(screen.getByText("40%")).toBeTruthy();
+    expect(screen.getByTestId("video-publish-notices")).toBeTruthy();
+  });
+
+  it("confirms before leaving while busy, cancelling the export on leave", async () => {
+    mockExporterState.status = "exporting";
+    const onBack = jest.fn();
+    const alertSpy = jest
+      .spyOn(Alert, "alert")
+      .mockImplementation((_title, _message, buttons) => {
+        const leave = buttons?.find(
+          (button) => button.style === "destructive",
+        );
+        leave?.onPress?.();
+      });
+    try {
+      await render(<PublishStep {...baseProps} onBack={onBack} />, { wrapper });
+
+      await userEvent.press(screen.getByTestId("video-editor-back"));
+
+      expect(alertSpy).toHaveBeenCalledTimes(1);
+      expect(mockExporterState.cancel).toHaveBeenCalledTimes(1);
+      expect(onBack).toHaveBeenCalledTimes(1);
+    } finally {
+      alertSpy.mockRestore();
+    }
+  });
+
+  it("stays put when the busy-leave confirm is dismissed", async () => {
+    mockExporterState.status = "exporting";
+    const onBack = jest.fn();
+    const alertSpy = jest
+      .spyOn(Alert, "alert")
+      .mockImplementation(() => {});
+    try {
+      await render(<PublishStep {...baseProps} onBack={onBack} />, { wrapper });
+
+      await userEvent.press(screen.getByTestId("video-editor-back"));
+
+      expect(alertSpy).toHaveBeenCalledTimes(1);
+      expect(onBack).not.toHaveBeenCalled();
+      expect(mockExporterState.cancel).not.toHaveBeenCalled();
+    } finally {
+      alertSpy.mockRestore();
+    }
   });
 });

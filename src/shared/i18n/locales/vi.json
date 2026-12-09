@@ -241,6 +241,9 @@
     "notExportedBody": "Video sẽ được xuất khi bạn bấm Đăng.",
     "offline": "Kết nối mạng để đăng. Bản nháp vẫn được giữ.",
     "duplicateWarning": "Sửa sau khi đăng lỗi có thể tạo bài trùng.",
+    "leaveBusyTitle": "Rời đi khi đang đăng?",
+    "leaveBusyBody": "Xuất hoặc tải lên sẽ dừng, nhưng bản nháp vẫn an toàn.",
+    "leaveBusyLeave": "Rời đi",
     "errors": {
       "AUTH": "Phiên đã hết hạn. Đăng nhập lại rồi thử lại.",
       "FORBIDDEN": "Bạn không được phép đăng video này.",

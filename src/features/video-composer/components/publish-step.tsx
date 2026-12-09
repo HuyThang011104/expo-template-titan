@@ -16,6 +16,7 @@ import * as Device from "expo-device";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AccessibilityInfo,
+  Alert,
   Pressable,
   StyleSheet,
   View,
@@ -39,6 +40,8 @@ import type { VideoComposerError } from "../lib/errors";
 import { formatClock } from "../lib/format";
 import { buildUserKey, draftPaths } from "../lib/paths";
 import { trimDurationMs } from "../lib/trim";
+import { EditorChrome } from "../chrome/editor-chrome";
+import { CoverSheet } from "./cover-sheet";
 import type {
   VideoDraft,
   VideoDraftAudio,
@@ -57,13 +60,11 @@ export type PublishStepProps = {
   flush: () => Promise<void>;
   onBack: () => void;
   onClose: () => void;
-  onChangeCover: () => void;
   onPosted: () => void;
   /** Fired once per failed upload so the editor can mint a new idempotency key. */
   onPublishFailed?: () => void;
   /** Shown when an edit after a failed publish may create a duplicate. */
   duplicateWarning?: boolean;
-  onUseSystemCover: () => void;
   fetchImpl?: typeof fetch;
 };
 
@@ -135,15 +136,14 @@ export function PublishStep({
   flush,
   onBack,
   onClose,
-  onChangeCover,
   onPosted,
   onPublishFailed,
   duplicateWarning = false,
-  onUseSystemCover,
   fetchImpl,
 }: PublishStepProps) {
   const theme = useTheme();
   const offline = useIsOffline();
+  const [coverVisible, setCoverVisible] = useState(false);
   const paths = useMemo(
     () => draftPaths(Paths.document.uri, buildUserKey(userId), draft.id),
     [draft.id, userId],
@@ -255,29 +255,66 @@ export function PublishStep({
       ? t("videoPublish.exporting")
       : t("videoPublish.post");
 
+  function handleSelectCover(timeMs: number): void {
+    update((current) => ({
+      ...current,
+      cover: { timeMs, custom: true },
+      coverMediaId: null,
+    }));
+  }
+
+  function handleUseSystemCover(): void {
+    update((current) => ({
+      ...current,
+      cover: { ...current.cover, custom: false },
+      coverMediaId: null,
+    }));
+  }
+
+  // Leaving mid-export/upload aborts the run but keeps the draft (hooks clean
+  // up on unmount; checkpoints persist for resume). Guard the tap with a
+  // confirm so a slip doesn't kill a long upload.
+  function confirmLeave(action: () => void): void {
+    if (!busy) {
+      action();
+      return;
+    }
+    Alert.alert(
+      t("videoPublish.leaveBusyTitle"),
+      t("videoPublish.leaveBusyBody"),
+      [
+        { text: t("common.cancel"), style: "cancel" },
+        {
+          text: t("videoPublish.leaveBusyLeave"),
+          style: "destructive",
+          onPress: () => {
+            if (exporting) exporter.cancel();
+            action();
+          },
+        },
+      ],
+    );
+  }
+
   return (
     <Screen header={false} testID="video-publish-step">
       <View style={[styles.root, { padding: theme.space[4] }]}>
-        <View style={styles.topBar}>
-          <Button
-            title={t("videoTrim.back")}
-            variant="ghost"
-            size="sm"
-            onPress={onBack}
-            disabled={busy}
-            testID="video-publish-back"
-          />
-          <Button
-            title={postLabel}
-            size="sm"
-            onPress={() => {
-              void handlePost();
-            }}
-            disabled={offline || busy || posted}
-            loading={publishing || exporting}
-            testID="video-publish-button"
-          />
-        </View>
+        <EditorChrome
+          title={t("videoPublish.caption")}
+          step={3}
+          totalSteps={3}
+          onBack={() => confirmLeave(onBack)}
+          backLabel={t("videoTrim.back")}
+          onClose={() => confirmLeave(onClose)}
+          closeLabel={t("videoComposer.close")}
+          onNext={() => {
+            void handlePost();
+          }}
+          nextTitle={postLabel}
+          nextDisabled={offline || busy || posted}
+          nextLoading={publishing || exporting}
+          testID="video-publish-chrome"
+        />
 
         <View style={styles.content}>
           <View
@@ -328,7 +365,7 @@ export function PublishStep({
                   ? t("videoPublish.coverCustom")
                   : t("videoPublish.coverSystem")
               }
-              onPress={onChangeCover}
+              onPress={() => setCoverVisible(true)}
               disabled={busy}
               testID="video-cover-change"
             />
@@ -337,7 +374,7 @@ export function PublishStep({
                 title={t("videoPublish.useSystemCover")}
                 variant="ghost"
                 size="sm"
-                onPress={onUseSystemCover}
+                onPress={handleUseSystemCover}
                 testID="video-cover-system"
               />
             ) : null}
@@ -357,29 +394,39 @@ export function PublishStep({
             />
           </View>
 
-          <View
-            accessibilityRole="progressbar"
-            accessibilityLabel={t("videoExport.progressLabel")}
-            accessibilityValue={{ min: 0, max: 100, now: progressPercent }}
-            testID="video-export-progress"
-            style={[
-              styles.progressTrack,
-              {
-                backgroundColor: theme.color.surfaceMuted,
-                borderRadius: theme.radius.md,
-              },
-            ]}
-          >
+          <View style={styles.progressRow}>
             <View
+              accessibilityRole="progressbar"
+              accessibilityLabel={t("videoExport.progressLabel")}
+              accessibilityValue={{ min: 0, max: 100, now: progressPercent }}
+              testID="video-export-progress"
               style={[
-                styles.progressFill,
+                styles.progressTrack,
                 {
-                  width: `${progressPercent}%` as `${number}%`,
-                  backgroundColor: theme.color.primary,
+                  backgroundColor: theme.color.surfaceMuted,
                   borderRadius: theme.radius.md,
                 },
               ]}
-            />
+            >
+              <View
+                style={[
+                  styles.progressFill,
+                  {
+                    width: `${progressPercent}%` as `${number}%`,
+                    backgroundColor: theme.color.primary,
+                    borderRadius: theme.radius.md,
+                  },
+                ]}
+              />
+            </View>
+            <Text
+              variant="caption"
+              color="textSecondary"
+              style={styles.progressNumber}
+              testID="video-export-progress-text"
+            >
+              {`${progressPercent}%`}
+            </Text>
           </View>
 
           <Text
@@ -403,25 +450,37 @@ export function PublishStep({
                         : t("videoPublish.notExportedBody")}
           </Text>
 
-          {offline ? (
-            <Text variant="caption" color="warning" testID="video-publish-offline">
-              {t("videoPublish.offline")}
-            </Text>
-          ) : null}
-          {duplicateWarning ? (
-            <Text
-              variant="caption"
-              color="warning"
-              testID="video-publish-duplicate-warning"
-            >
-              {t("videoPublish.duplicateWarning")}
-            </Text>
-          ) : null}
-          {errorMessage ? (
-            <Text variant="caption" color="danger" testID="video-publish-error">
-              {errorMessage}
-            </Text>
-          ) : null}
+          {/* Fixed-height notice zone: offline/duplicate/error lines never
+              shift the Post chrome or the cancel button. */}
+          <View style={styles.noticeZone} testID="video-publish-notices">
+            {offline ? (
+              <Text
+                variant="caption"
+                color="warning"
+                testID="video-publish-offline"
+              >
+                {t("videoPublish.offline")}
+              </Text>
+            ) : null}
+            {duplicateWarning ? (
+              <Text
+                variant="caption"
+                color="warning"
+                testID="video-publish-duplicate-warning"
+              >
+                {t("videoPublish.duplicateWarning")}
+              </Text>
+            ) : null}
+            {errorMessage ? (
+              <Text
+                variant="caption"
+                color="danger"
+                testID="video-publish-error"
+              >
+                {errorMessage}
+              </Text>
+            ) : null}
+          </View>
 
           {exporting ? (
             <Button
@@ -431,15 +490,19 @@ export function PublishStep({
               testID="video-export-cancel"
             />
           ) : null}
-          <Button
-            title={t("videoComposer.close")}
-            variant="ghost"
-            onPress={onClose}
-            disabled={busy}
-            testID="video-publish-close"
-          />
         </View>
       </View>
+
+      <CoverSheet
+        visible={coverVisible}
+        onClose={() => setCoverVisible(false)}
+        source={draft.source}
+        trim={draft.trim}
+        coverTimeMs={draft.cover.timeMs}
+        coverCustom={draft.cover.custom}
+        onSelect={handleSelectCover}
+        onUseSystem={handleUseSystemCover}
+      />
 
       <KeepAwakeWhileBusy busy={busy} />
     </Screen>
@@ -493,11 +556,6 @@ const styles = StyleSheet.create({
     flex: 1,
     gap: 12,
   },
-  topBar: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
   content: {
     flex: 1,
     gap: 12,
@@ -526,12 +584,26 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
   },
+  progressRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
   progressTrack: {
-    width: "100%",
+    flex: 1,
     height: 8,
     overflow: "hidden",
   },
   progressFill: {
     height: "100%",
+  },
+  progressNumber: {
+    fontVariant: ["tabular-nums"],
+    minWidth: 40,
+    textAlign: "right",
+  },
+  noticeZone: {
+    minHeight: 20,
+    gap: 4,
   },
 });
