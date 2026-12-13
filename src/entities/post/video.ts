@@ -52,6 +52,15 @@ export type ImageDisplayUrl =
 /** Backend videos always render as a 9:16 frame (P7). */
 export const VIDEO_ASPECT_RATIO = 9 / 16;
 
+/**
+ * Feed single-video frame (VF1).
+ * Social feed scrolling never uses full 9:16 (too tall, breaks viewability).
+ * Feed uses 4:5 capped like single images (`SINGLE_ASPECT_RATIO` in
+ * `MediaGrid`); 9:16 stays for fullscreen viewer/detail only.
+ */
+export const FEED_VIDEO_ASPECT_RATIO = 4 / 5;
+export const FEED_VIDEO_MAX_HEIGHT = 520;
+
 /** Legacy image/text media keeps the old 16:9 frame. */
 export const LEGACY_POST_ASPECT_RATIO = 16 / 9;
 

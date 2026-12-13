@@ -152,6 +152,16 @@ describe("MediaGrid", () => {
     expect(screen.getByTestId("grid-0-video")).toBeTruthy();
   });
 
+  it("shows video thumbnails when available (VF4)", async () => {
+    await renderGrid([
+      image("https://example.com/a.jpg"),
+      video("https://example.com/clip.mp4"),
+    ]);
+
+    const images = screen.getAllByTestId("media-image");
+    expect(images.length).toBeGreaterThanOrEqual(2);
+  });
+
   it("calls back with the pressed index", async () => {
     const onPress = jest.fn();
     await renderGrid(

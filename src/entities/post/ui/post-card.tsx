@@ -70,6 +70,8 @@ export type PostCardProps = {
    * `isActive`; detail screens leave it `true` for single-video autoplay.
    */
   isVideoActive?: boolean;
+  /** VF2: viewable neighbour preloads poster+player; far items stay poster-only. */
+  isVideoNearViewport?: boolean;
   /** Owner-only video re-upload entry point (feature-owned navigation). */
   onVideoReuploadPress?: () => void;
   /** `flat` (default) is the feed row; `card` keeps the framed variant. */
@@ -127,6 +129,7 @@ export function PostCard({
   onMentionPress,
   onHashtagPress,
   isVideoActive,
+  isVideoNearViewport,
   surface = "flat",
 }: PostCardProps) {
   const theme = useTheme();
@@ -213,6 +216,7 @@ export function PostCard({
             postId={postId}
             media={singleVideo}
             isActive={isVideoActive ?? true}
+            isNearViewport={isVideoNearViewport ?? isVideoActive ?? true}
             rounded={!isFlat}
             isOwnUpload={isOwner}
             onReuploadPress={onVideoReuploadPress}

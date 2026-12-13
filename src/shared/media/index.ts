@@ -1,4 +1,5 @@
 // Public API of `src/shared/media`. No deep imports.
+export { MuteProvider, useMuted, useMutedOptional } from "./mute-provider";
 export { AppImage, type AppImageProps } from "./image";
 export { AppVideo, type AppVideoProps } from "./video";
 export {

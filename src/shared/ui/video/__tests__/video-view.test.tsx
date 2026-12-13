@@ -112,13 +112,13 @@ describe("SharedVideoView", () => {
     });
   });
 
-  it("defaults to 16:9 for legacy posts", async () => {
+  it("defaults to 4:5 for feed", async () => {
     await renderWithTheme(
       <SharedVideoView uri="https://example.com/a.mp4" shouldPlay testID="vid" />,
     );
 
     const style = StyleSheet.flatten(screen.getByTestId("vid").props.style);
-    expect(style.aspectRatio).toBeCloseTo(16 / 9);
+    expect(style.aspectRatio).toBeCloseTo(4 / 5);
   });
 
   it("uses the supplied 9:16 aspect ratio", async () => {

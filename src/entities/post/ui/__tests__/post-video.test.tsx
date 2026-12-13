@@ -225,4 +225,59 @@ describe("PostVideo", () => {
     expect(screen.queryByText("🔇")).toBeNull();
     expect(screen.queryByText("🔊")).toBeNull();
   });
+
+  it("stays poster-only when far from viewport (VF2, no native player)", async () => {
+    const media = videoMedia(mockVideoPost);
+    await renderWithQuery(
+      <PostVideo postId="p-video" media={media} isActive={false} isNearViewport={false} />,
+    );
+
+    expect(screen.getByTestId("post-video-p-video")).toBeTruthy();
+    expect(screen.queryByTestId("stub-shared-video")).toBeNull();
+    expect(screen.getByTestId("post-video-p-video").props.accessibilityLabel).toBe(
+      "Video preview",
+    );
+  });
+
+  it("mounts the player when near viewport even if not active (VF2 preload)", async () => {
+    const media = videoMedia(mockVideoPost);
+    await renderWithQuery(
+      <PostVideo postId="p-video" media={media} isActive={false} isNearViewport />,
+    );
+
+    expect(screen.getByTestId("stub-shared-video")).toBeTruthy();
+    expect(mockSharedProps.at(-1)).toMatchObject({ shouldPlay: false });
+  });
+
+  it("limits non-expired player retries to 2 (VF6)", async () => {
+    const media = videoMedia(mockVideoPost);
+    await renderWithQuery(<PostVideo postId="p-video" media={media} isActive />);
+
+    async function failAndRetry(): Promise<void> {
+      const props = mockSharedProps.at(-1);
+      await act(async () => {
+        props?.onError?.();
+      });
+      const retry = await screen.findByTestId("video-retry-p-video");
+      await act(async () => {
+        fireEvent.press(retry);
+      });
+    }
+
+    await failAndRetry();
+    await failAndRetry();
+    // 3rd cycle is capped: pressing retry causes no new player mount.
+    const props = mockSharedProps.at(-1);
+    await act(async () => {
+      props?.onError?.();
+    });
+    const retry = await screen.findByTestId("video-retry-p-video");
+    const before = mockSharedProps.length;
+    await act(async () => {
+      fireEvent.press(retry);
+    });
+    expect(mockSharedProps.length).toBe(before);
+    // Capped failure keeps the manual retry visible.
+    expect(screen.getByTestId("video-retry-p-video")).toBeTruthy();
+  });
 });

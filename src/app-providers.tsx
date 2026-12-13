@@ -10,6 +10,7 @@ import { COMPOSER_OUTBOX_KIND, dispatchComposerOutboxJob } from "@/features/comp
 import { VideoDraftCleanup } from "@/features/video-composer";
 import { logger } from "@/shared/observability/logger";
 import { SessionProvider } from "@/shared/auth";
+import { MuteProvider } from "@/shared/media";
 import { LocaleProvider } from "@/shared/i18n/locale-provider";
 import { NotificationsBootstrap } from "@/shared/notifications";
 import { ObservabilityBootstrap, initObservability } from "@/shared/observability";
@@ -104,15 +105,17 @@ export function AppProviders({ children }: AppProvidersProps) {
             <ThemedRouter>
               <QueryClientProvider client={queryClient}>
                 <SessionProvider>
-                  <RealtimeProvider>
-                    <NotificationsBootstrap />
-                    <ObservabilityBootstrap />
-                    {/* Once/day draft cleanup; no UI, never blocks first paint. */}
-                    <VideoDraftCleanup />
-                    {/* App-scope: never unmounts with a screen, never blocks cache. */}
-                    <OfflineBanner />
-                    {children}
-                  </RealtimeProvider>
+                  <MuteProvider>
+                    <RealtimeProvider>
+                      <NotificationsBootstrap />
+                      <ObservabilityBootstrap />
+                      {/* Once/day draft cleanup; no UI, never blocks first paint. */}
+                      <VideoDraftCleanup />
+                      {/* App-scope: never unmounts with a screen, never blocks cache. */}
+                      <OfflineBanner />
+                      {children}
+                    </RealtimeProvider>
+                  </MuteProvider>
                 </SessionProvider>
               </QueryClientProvider>
             </ThemedRouter>
