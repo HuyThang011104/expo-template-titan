@@ -356,14 +356,14 @@ Device QA ghi vào PR: light/dark, 360/390/430pt, portrait+landscape, PUBLIC+RES
 
 | Mục | Trạng thái | Size | Ghi chú |
 |---|---|---|---|
-| R0 — Contract + mock + active-index | [ ] | S | Không UI, backend TBD |
-| R1 — Pager + player lifecycle | [ ] | M | Nền, cần R0 |
-| R2 — Gesture tap/double/x2 | [ ] | M | Cần R1, pure state machine |
-| R3 — Seek + landscape + orientation | [ ] | L | Nặng nhất, rebuild dev-client |
-| R4 — Overlay engagement | [ ] | M | Reuse entity, song song R2/R3 |
-| R5 — Moderation + view-count | [ ] | M | Đủ điều kiện store |
-| R6 — Resilience expiry/retry | [ ] | S | Copy VF6 sang pager |
-| R7 — Staging/device/e2e + cleanup | [ ] | M | Đóng plan, update spec Approved |
+| R0 — Contract + mock + active-index | [x] | S | Không UI, backend TBD — mock `/api/feed/reels` + view beacon |
+| R1 — Pager + player lifecycle | [x] | M | Nền, cần R0 — pager dọc, 1 active, poster-only xa |
+| R2 — Gesture tap/double/x2 | [x] | M | Cần R1, pure state machine + haptics |
+| R3 — Seek + landscape + orientation | [x] | L | `expo-screen-orientation@~57.0.3`, scrub + `contain` landscape |
+| R4 — Overlay engagement | [x] | M | Right-rail + bottom info + comment sheet (reuse entity) |
+| R5 — Moderation + view-count | [x] | M | More-sheet report/block/mute/hide + beacon 2s/session |
+| R6 — Resilience expiry/retry | [x] | S | `lib/reels-resilience` + `staysActiveInBackground=false` |
+| R7 — Staging/device/e2e + cleanup | [x] | M | `e2e/flows/reels.yaml`; device matrix + spec Approved còn lại manual |
 
 ---
 

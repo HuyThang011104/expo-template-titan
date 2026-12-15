@@ -166,3 +166,36 @@ export const mockPosts: Post[] = [
   mockFailedVideoPost,
   mockFailPost,
 ];
+
+/**
+ * R0 reels fixtures (TBD-backend): vertical READY clips for the pager mock.
+ * - `reel-1`: PUBLIC READY (HLS public).
+ * - `reel-2`: RESTRICTED READY, signed URL expires +6h from the fixture clock.
+ * - `reel-3`: PROCESSING (server filters; client must skip if leaked).
+ */
+export const mockReelsPublicPost: Post = {
+  ...mockVideoPost,
+  id: "reel-1",
+  body: "Reels public clip.",
+  createdAt: "2026-09-09T09:00:00.000Z",
+};
+
+export const mockReelsRestrictedPost: Post = {
+  ...mockRestrictedVideoPost,
+  id: "reel-2",
+  body: "Reels restricted clip.",
+  createdAt: "2026-09-09T09:10:00.000Z",
+};
+
+export const mockReelsProcessingPost: Post = {
+  ...mockProcessingVideoPost,
+  id: "reel-3",
+  body: "Reels processing clip.",
+  createdAt: "2026-09-09T09:20:00.000Z",
+};
+
+export const mockReelsPosts: Post[] = [
+  mockReelsPublicPost,
+  mockReelsRestrictedPost,
+  mockReelsProcessingPost,
+];

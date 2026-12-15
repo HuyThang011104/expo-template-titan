@@ -193,7 +193,7 @@ function pickAuthor(value: unknown): PostAuthor | null {
  * Cache-first: a warmed canonical user renders instantly, otherwise one
  * structural fetch fills `queryKeys.user`. No batch endpoint in v1.
  */
-export function usePostAuthor(authorId: string) {
+export function usePostAuthor(authorId: string, opts: QueryFetchOptions = {}) {
   const qc = useQueryClient();
   return useQuery({
     queryKey: queryKeys.user(authorId),
@@ -202,7 +202,9 @@ export function usePostAuthor(authorId: string) {
         qc.getQueryData<Record<string, unknown>>(queryKeys.user(authorId)),
       );
       if (cached) return cached;
-      const payload = await client.get<unknown>(endpoints.postAuthor(authorId));
+      const payload = await client.get<unknown>(endpoints.postAuthor(authorId), {
+        fetchImpl: opts.fetchImpl,
+      });
       const author = parsePostAuthor(
         isApiEnvelope(payload) ? payload.data : payload,
       );

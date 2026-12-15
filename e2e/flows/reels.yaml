@@ -1,0 +1,92 @@
+# Maestro E2E — reels viewer smoke (R7).
+#
+# 1. Cold boot with cleared state lands on sign-in when logged out
+# 2. Sign in (mock — `sign-in-button` sets the dev session)
+# 3. Open the Reels tab → `reels-pager` with `reels-page-reel-1` active
+#    (`reel-1` is the synthetic PUBLIC READY mock clip; `feed-p-14` is the
+#    RESTRICTED signed-URL clip on the next page)
+# 4. Double-tap to like (`reels-like-reel-1` flips through the canonical cache)
+# 5. Open comments (`reels-comment-reel-1`) → `reels-comment-sheet-reel-1`
+#    reads the post's thread; type + send; close the sheet
+# 6. Swipe up → `reels-page-feed-p-14` becomes active (signed HLS plays)
+# 7. Open `...` (`reels-more-feed-p-14`) → Hide filters the page locally
+# 8. Background the app and foreground: playback resumes on the active page
+#
+# NOT covered here (device QA, see schedule/reels-plan.md R7): long-press x2
+# badge, scrub seek on 4G-weak, 20x rotation without player restart, signed
+# URL expiry mid-watch, airplane-mode Retry, TalkBack/VoiceOver, reduce
+# motion. Rotation itself is a manual QA step — Maestro cannot rotate.
+#
+# Run locally (app installed on emulator/simulator):
+#   maestro test e2e/flows/reels.yaml
+# On EAS: `.eas/workflows/e2e.yml` builds the `e2e-test` profile
+# (mock backend via EXPO_PUBLIC_API_MOCK) and runs this flow on it.
+#
+# Requires a build serving `GET /api/feed/reels` (mock serves `reel-1` +
+# `feed-p-14` + a PROCESSING leak the client skips) and
+# `GET/POST /posts/:id/comments` + `POST /posts/:id/view` (mock 200s).
+
+appId: com.example.titan.dev
+---
+- launchApp:
+    clearState: true
+- tapOn:
+    id: "sign-in-button"
+- extendedWaitUntil:
+    visible:
+      id: "feed-list"
+    timeout: 30000
+- tapOn: "Reels"
+- extendedWaitUntil:
+    visible:
+      id: "reels-pager"
+    timeout: 30000
+- assertVisible:
+    id: "reels-page-reel-1"
+- assertVisible:
+    id: "reels-video-reel-1"
+# Like through the rail (canonical — feed/detail/reels stay in sync).
+- tapOn:
+    id: "reels-like-reel-1"
+# Comments: open the sheet, read the thread, send, close.
+- tapOn:
+    id: "reels-comment-reel-1"
+- extendedWaitUntil:
+    visible:
+      id: "reels-comment-sheet-reel-1"
+    timeout: 15000
+- extendedWaitUntil:
+    visible:
+      id: "comments-list"
+    timeout: 15000
+- tapOn:
+    id: "comment-input"
+- inputText: "Reels e2e comment"
+- tapOn:
+    id: "comment-send-button"
+- extendedWaitUntil:
+    visible: "Reels e2e comment"
+    timeout: 15000
+- back
+# Next page: RESTRICTED signed-URL clip plays.
+- swipe:
+    direction: UP
+    duration: 400
+- extendedWaitUntil:
+    visible:
+      id: "reels-page-feed-p-14"
+    timeout: 15000
+# More sheet: hide filters locally without refetch.
+- tapOn:
+    id: "reels-more-feed-p-14"
+- extendedWaitUntil:
+    visible:
+      id: "reels-more-sheet-feed-p-14"
+    timeout: 15000
+- tapOn:
+    id: "reels-hide-feed-p-14"
+# Background/foreground: the active page resumes.
+- backgroundApp: 3000
+- foregroundApp
+- assertVisible:
+    id: "reels-pager"

@@ -16,6 +16,8 @@ export const queryKeys = {
   followRequests: () => ["follow-requests"] as const,
   post: (id: string) => ["posts", id] as const,
   homeFeed: (cursor?: string) => ["feed", "home", cursor ?? ""] as const,
+  /** Proposed reels feed key (TBD-backend). Shape mirrors `homeFeed`. */
+  reelsFeed: () => ["feed", "reels"] as const,
   search: (q: string) => ["search", q.trim().toLowerCase()] as const,
   hashtag: (tag: string) => ["search", "hashtag", tag.trim().toLowerCase()] as const,
   trending: () => ["search", "trending"] as const,

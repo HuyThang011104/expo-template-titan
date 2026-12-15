@@ -59,6 +59,11 @@ export const endpoints = {
   createContentPost: () => "/api/content/posts",
   homeFeed: (cursor?: string | null) =>
     cursor ? `/api/feed/home-main?cursor=${encode(cursor)}` : "/api/feed/home-main",
+  /** TBD-backend: proposed reels feed (spec `docs/spec/reels.md` §0.2). No OpenAPI yet. */
+  reelsFeed: (cursor?: string | null) =>
+    cursor ? `/api/feed/reels?cursor=${encode(cursor)}` : "/api/feed/reels",
+  /** TBD-backend: proposed view beacon `POST /posts/:id/view`. No OpenAPI yet. */
+  postView: (id: string) => `/posts/${encode(id)}/view`,
   mediaVideoInit: () => "/api/media/videos/init",
   mediaVideoNotifyUploaded: (id: string) =>
     `/api/media/videos/${encode(id)}/notify-uploaded`,

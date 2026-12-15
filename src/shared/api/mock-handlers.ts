@@ -315,7 +315,8 @@ function savedWireItems(): { post: SavedWirePost; author: FeedMockAuthor }[] {
   for (const id of ids) {
     const post =
       mockPosts.find((candidate) => candidate.id === id) ??
-      feedPosts.find((candidate) => candidate.id === id);
+      feedPosts.find((candidate) => candidate.id === id) ??
+      findReelSyntheticPost(id);
     if (!post || isPostGone(id)) continue;
     const wire = toSavedWirePost(post);
     if (!wire) continue;
@@ -342,7 +343,9 @@ function savedPageResponse(cursor: string | null): Response {
 
 function mockSavePostResponse(id: string): Response {
   const known =
-    mockPosts.some((post) => post.id === id) || feedPosts.some((post) => post.id === id);
+    mockPosts.some((post) => post.id === id) ||
+    feedPosts.some((post) => post.id === id) ||
+    reelSyntheticPosts.some((post) => post.id === id);
   if (!known || isPostGone(id)) return notFound("POST", `/saved/${id}`);
   savedPostIds.add(id);
   return jsonResponse({ ok: true }, 200);
@@ -350,7 +353,9 @@ function mockSavePostResponse(id: string): Response {
 
 function mockUnsavePostResponse(id: string): Response {
   const known =
-    mockPosts.some((post) => post.id === id) || feedPosts.some((post) => post.id === id);
+    mockPosts.some((post) => post.id === id) ||
+    feedPosts.some((post) => post.id === id) ||
+    reelSyntheticPosts.some((post) => post.id === id);
   if (!known) return notFound("DELETE", `/saved/${id}`);
   savedPostIds.delete(id);
   return jsonResponse({ ok: true }, 200);
@@ -1787,7 +1792,9 @@ const commentStore: CommentMockItem[] = buildComments();
 function knownPostId(id: string): boolean {
   return (
     !isPostGone(id) &&
-    (mockPosts.some((post) => post.id === id) || feedPosts.some((post) => post.id === id))
+    (mockPosts.some((post) => post.id === id) ||
+      feedPosts.some((post) => post.id === id) ||
+      reelSyntheticPosts.some((post) => post.id === id))
   );
 }
 
@@ -1978,6 +1985,40 @@ function buildFeedPosts(): FeedMockPost[] {
 /** 40 posts; `cursor` is an offset (`"0"`, `"10"`, ...). */
 const feedPosts: FeedMockPost[] = buildFeedPosts();
 
+/**
+ * R0 reels synthetic clips (TBD-backend): `reel-1` is the visible PUBLIC READY
+ * clip the feed fixtures lack (their only visible READY video is the
+ * RESTRICTED `feed-p-14`). Kept in one list so the reels page, like, comment,
+ * content-post, and view-beacon mocks treat it as a real post.
+ */
+const reelSyntheticPosts: FeedMockPost[] = [
+  {
+    id: "reel-1",
+    authorId: "u-1",
+    body: "Reels public clip.",
+    media: [
+      {
+        kind: "video",
+        url: "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4",
+      },
+    ],
+    video: {
+      durationMs: 30_000,
+      width: 1080,
+      height: 1920,
+      thumbnailUrl: "https://picsum.photos/seed/reel-1-poster/540/960",
+      hasAudio: true,
+    },
+    likeCount: 42,
+    likedByMe: false,
+    createdAt: "2026-09-09T09:00:00.000Z",
+  },
+];
+
+function findReelSyntheticPost(id: string): FeedMockPost | undefined {
+  return reelSyntheticPosts.find((post) => post.id === id);
+}
+
 const MOCK_HLS_PUBLIC = "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8";
 const MOCK_HLS_RESTRICTED =
   "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8?token=mock-restricted";
@@ -2141,6 +2182,49 @@ function feedPageResponse(cursor: string | null): Response {
     }),
     200,
   );
+}
+
+/**
+ * R0 reels mock (TBD-backend): proposed `GET /api/feed/reels`.
+ * Server filters READY-only in production; this mock intentionally leaks one
+ * PROCESSING item (`feed-p-27`) so the client skips invalid entries without
+ * failing the page. Shape mirrors `home-main` (`{ items, nextCursor }`).
+ */
+function reelsPageResponse(cursor: string | null): Response {
+  let offset = 0;
+  if (cursor !== null) {
+    const parsed = Number.parseInt(cursor, 10);
+    if (Number.isInteger(parsed) && parsed >= 0) offset = parsed;
+  }
+  // Synthetic PUBLIC READY clip (visible author) — feed fixtures only carry
+  // one visible READY video (`feed-p-14` RESTRICTED), so reels needs its own.
+  const syntheticPublic = findReelSyntheticPost("reel-1");
+  const leaked = feedPosts.find((post) => post.id === "feed-p-27");
+  const restricted = feedPosts.find((post) => post.id === "feed-p-14");
+  const candidates = [syntheticPublic, restricted, leaked].filter(
+    (post): post is (typeof feedPosts)[number] => {
+      if (!post) return false;
+      return !isPostGone(post.id) && !isPostHiddenFromViewerMock(post.authorId);
+    },
+  );
+  const items = candidates.slice(offset, offset + FEED_PAGE_SIZE).map(toPostWire);
+  const next = offset + FEED_PAGE_SIZE;
+  return jsonResponse(
+    apiEnvelope("/api/feed/reels", {
+      items,
+      nextCursor: next < candidates.length ? String(next) : null,
+    }),
+    200,
+  );
+}
+
+/** R0 view-beacon mock (TBD-backend): `POST /posts/:id/view` → `{ ok: true }`. */
+function mockPostViewResponse(id: string): Response {
+  if (findReelSyntheticPost(id)) return jsonResponse({ ok: true }, 200);
+  const known =
+    mockPosts.some((post) => post.id === id) || feedPosts.some((post) => post.id === id);
+  if (!known || isPostGone(id)) return notFound("POST", `/posts/${id}/view`);
+  return jsonResponse({ ok: true }, 200);
 }
 
 function userPostsPageResponse(userId: string, cursor: string | null): Response {
@@ -2683,6 +2767,7 @@ function mockContentPostResponse(id: string): Response {
   }
   if (isPostGone(id)) return notFound("GET", `/api/content/posts/${id}`);
   const base =
+    findReelSyntheticPost(id) ??
     mockPosts.find((post) => post.id === id) ??
     feedPosts.find((post) => post.id === id);
   if (!base) return notFound("GET", `/api/content/posts/${id}`);
@@ -2693,7 +2778,9 @@ function mockContentPostResponse(id: string): Response {
 }
 
 function mockLikeResponse(id: string, bodyText: string | null): Response {
-  const base = [...mockPosts, ...feedPosts].find((post) => post.id === id);
+  const base =
+    findReelSyntheticPost(id) ??
+    [...mockPosts, ...feedPosts].find((post) => post.id === id);
   if (!base || isPostGone(id)) return notFound("POST", `/posts/${id}/like`);
   if (id === FAIL_LIKE_POST_ID) {
     return jsonResponse({ message: "[mock] forced like failure" }, 500);
@@ -2726,6 +2813,9 @@ function defaultEntityResponse(
 ): Response | null {
   if (method === "GET" && path === "/api/feed/home-main") {
     return feedPageResponse(query["cursor"] ?? null);
+  }
+  if (method === "GET" && path === "/api/feed/reels") {
+    return reelsPageResponse(query["cursor"] ?? null);
   }
   if (method === "GET") {
     const contentPostMatch = /^\/api\/content\/posts\/([^/]+)$/.exec(path);
@@ -2931,6 +3021,10 @@ function defaultEntityResponse(
     const likeMatch = /^\/posts\/([^/]+)\/like$/.exec(path);
     if (likeMatch?.[1]) {
       return mockLikeResponse(decodeURIComponent(likeMatch[1]), bodyText);
+    }
+    const viewMatch = /^\/posts\/([^/]+)\/view$/.exec(path);
+    if (viewMatch?.[1]) {
+      return mockPostViewResponse(decodeURIComponent(viewMatch[1]));
     }
     const commentLikeMatch = /^\/comments\/([^/]+)\/like$/.exec(path);
     if (commentLikeMatch?.[1]) {

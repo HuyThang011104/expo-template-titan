@@ -42,6 +42,14 @@ export type SharedVideoViewProps = {
   rounded?: boolean;
   /** VF5: thin readonly progress bar at the bottom (feed). */
   showProgress?: boolean;
+  /** R2: long-press hold sets 2x, release resets to 1. Default 1. */
+  playbackRate?: number;
+  /** R3: portrait `cover`, landscape `contain`. Default `cover`. */
+  contentFit?: "cover" | "contain";
+  /** R3: emit per-tick progress for the seekable scrubber. */
+  onProgress?: (currentTime: number, duration: number) => void;
+  /** R3: expose the native player for scrub seeks. */
+  onPlayer?: (player: VideoPlayer | null) => void;
   onError?: () => void;
   testID?: string;
 };
@@ -94,6 +102,10 @@ export function SharedVideoView({
   aspectRatio = 4 / 5,
   rounded = true,
   showProgress = false,
+  playbackRate = 1,
+  contentFit = "cover",
+  onProgress,
+  onPlayer,
   onError,
   testID,
 }: SharedVideoViewProps) {
@@ -107,6 +119,9 @@ export function SharedVideoView({
   const player = useVideoPlayer(source, (p) => {
     p.loop = true;
     p.muted = true;
+    // R6: reels never play in background (matches the video-composer decision
+    // that export/upload stop when backgrounded — no background audio mode).
+    p.staysActiveInBackground = false;
   });
 
   const onErrorRef = useRef(onError);
@@ -131,12 +146,50 @@ export function SharedVideoView({
 
   useEffect(() => {
     // `timeUpdate` only fires when interval > 0 (docs). Feed sets 0.5s;
-    // non-progress surfaces keep 0 (no per-tick work).
+    // non-progress surfaces keep 0 (no per-tick work). Reels scrub sets 0.5s
+    // via `onProgress` even when the thin bar is hidden.
     // eslint-disable-next-line react-hooks/immutability
-    player.timeUpdateEventInterval = showProgress ? 0.5 : 0;
-  }, [player, showProgress]);
+    player.timeUpdateEventInterval = showProgress || onProgress ? 0.5 : 0;
+  }, [player, showProgress, onProgress]);
+
+  useEffect(() => {
+    // R2: long-press x2. `preservesPitch` stays default true (no chipmunk).
+    // eslint-disable-next-line react-hooks/immutability
+    player.playbackRate = playbackRate;
+  }, [player, playbackRate]);
+
+  useEffect(() => {
+    onPlayer?.(player);
+    return () => {
+      onPlayer?.(null);
+    };
+  }, [player, onPlayer]);
 
   const { status } = useEvent(player, "statusChange", { status: player.status });
+
+  const { currentTime } = useEvent(player, "timeUpdate", {
+    currentTime: 0,
+    currentLiveTimestamp: null,
+    currentOffsetFromLive: null,
+    bufferedPosition: 0,
+  });
+  const { duration } = useEvent(player, "sourceLoad", {
+    videoSource: null,
+    duration: 0,
+    availableVideoTracks: [],
+    availableSubtitleTracks: [],
+    availableAudioTracks: [],
+  });
+
+  const onProgressRef = useRef(onProgress);
+  useEffect(() => {
+    onProgressRef.current = onProgress;
+  }, [onProgress]);
+  useEffect(() => {
+    if (onProgressRef.current && typeof currentTime === "number" && typeof duration === "number") {
+      onProgressRef.current(currentTime, duration);
+    }
+  }, [currentTime, duration]);
 
   useEffect(() => {
     if (status === "error") {
@@ -182,7 +235,7 @@ export function SharedVideoView({
         player={player}
         style={styles.video}
         nativeControls={false}
-        contentFit="cover"
+        contentFit={contentFit}
         surfaceType="textureView"
         onFirstFrameRender={() => {
           setFirstFrame(true);
