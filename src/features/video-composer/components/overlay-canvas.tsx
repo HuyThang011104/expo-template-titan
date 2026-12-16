@@ -1,10 +1,11 @@
 /**
- * 9:16 preview stage + overlay gestures (VC2.2, spec §4.5/§5).
+ * 9:16 preview stage + overlay gestures (P0 TikTok-lite).
  *
  * The Skia canvas draws the engine frame through the shared draw function.
  * Gestures update a SharedValue so the preview redraws at vsync; only the
  * gesture end commits into the draft. Selection is rendered as an RN view so
- * it never reaches the exported MP4.
+ * it never reaches the exported MP4. Single player only: trim UI (and its
+ * seek bridge) was removed in P0 to stop dual-decoder lag on Android.
  */
 
 import { Canvas, Image } from "react-native-skia";
@@ -20,7 +21,7 @@ import {
   type FrameDrawer,
   type VideoComposition,
 } from "react-native-skia-webgpu-video";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { SharedValue } from "react-native-reanimated";
 
 import { t } from "@/shared/i18n";
@@ -62,8 +63,6 @@ export type OverlayCanvasProps = {
   onSelect: (id: string | null) => void;
   onCommit: () => void;
   onEditText: (id: string) => void;
-  /** E3: hub seeks the Skia preview from the trim panel. Optional for compat. */
-  onPlayer?: (player: { seekTo: (time: number) => void } | null) => void;
   testID?: string;
 };
 
@@ -79,7 +78,6 @@ export function OverlayCanvas({
   onSelect,
   onCommit,
   onEditText,
-  onPlayer,
   testID,
 }: OverlayCanvasProps) {
   const theme = useTheme();
@@ -97,10 +95,6 @@ export function OverlayCanvas({
     isLooping: true,
     drawWhenPaused: [liveOverlays as unknown as SharedValue<unknown>],
   });
-
-  useEffect(() => {
-    onPlayer?.(player ?? null);
-  }, [onPlayer, player]);
 
   const beginGesture = (
     pointX: number,

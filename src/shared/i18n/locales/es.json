@@ -200,6 +200,7 @@
     "delete": "Eliminar",
     "voiceVolume": "Volumen de la voz",
     "record": "Grabar voz en off",
+    "voiceLegacy": "Este borrador tiene una voz en off heredada — se conserva al exportar, no editable en esta versión.",
     "clipWarning": "Los volúmenes superan el 100%. El audio exportado puede saturar.",
     "done": "Listo",
     "missingFile": "Faltaban algunos archivos de audio y se quitaron de este borrador.",

@@ -1,15 +1,18 @@
 /**
- * E3 Editor hub (plan `schedule/video-editor-hub-plan.md`).
+ * E3 Editor hub — P0 TikTok-lite (plan `schedule/video-editor-tiktok-lite-plan.md`).
  *
  * TikTok-like single editor: one full-bleed Skia preview, vertical toolbar
- * on the right (Text / Sticker / Audio / Trim), trim as a toggled bottom
- * panel (exclusive, hidden by default). No Draw tool (legacy drawings still
- * render, removal only). No cover UI here — cover lives in Publish only.
+ * on the right (Text / Audio). Trim panel, sticker sheet and voice-over UI
+ * were removed in P0: TrimPanel created a second decoder + thumbnail
+ * generation that lagged on real Android devices, and sticker selection
+ * boxes never matched the rendered Skia image. Legacy stickers/drawings/
+ * voice still render and export (backward-compat), but the UI no longer
+ * creates them. No cover UI here — cover lives in Publish only.
  */
 
 import * as Device from "expo-device";
 import { Paths } from "expo-file-system";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { StyleSheet, View, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -22,12 +25,10 @@ import type { IconName } from "@/shared/ui";
 import { EditorChrome } from "../chrome/editor-chrome";
 import { AudioSheet } from "../components/audio-sheet";
 import { OverlayCanvas } from "../components/overlay-canvas";
-import { StickerSheet } from "../components/sticker-sheet";
 import {
   DEFAULT_TEXT_INPUT,
   TextEditorSheet,
 } from "../components/text-editor-sheet";
-import { TrimPanel } from "../components/trim-panel";
 import { useOverlayEditor } from "../hooks/use-overlay-editor";
 import { VIDEO_MULTITRACK_AUDIO } from "../lib/audio-config";
 import {
@@ -35,7 +36,6 @@ import {
   exitEditorAudioSession,
 } from "../lib/audio-session";
 import {
-  SILENT_AUDIO,
   buildComposition,
   createPreviewDrawFrame,
   ensureVideoMemoryConfigured,
@@ -46,8 +46,7 @@ import {
 } from "../lib/overlay-assets";
 import type { OverlayLimitCode } from "../lib/overlay-renderer";
 import { buildUserKey, draftPaths } from "../lib/paths";
-import { clampPlayhead } from "../lib/trim";
-import type { VideoDraft, VideoDraftAudio, VideoDraftTrim } from "../types";
+import type { VideoDraft, VideoDraftAudio } from "../types";
 import type { NewTextOverlayInput } from "../hooks/use-overlay-editor";
 
 export type EditorScreenProps = {
@@ -94,19 +93,17 @@ export function EditorScreen({
     onFitChange: (fit) => update((current) => ({ ...current, fit })),
   });
 
-  const [activePanel, setActivePanel] = useState<"trim" | null>(null);
   const [textSheet, setTextSheet] = useState<TextSheetState | null>(null);
   const [textSheetKey, setTextSheetKey] = useState(0);
-  const [stickerVisible, setStickerVisible] = useState(false);
   const [audioVisible, setAudioVisible] = useState(false);
-  const [recordingVoice, setRecordingVoice] = useState(false);
-  const [playheadMs, setPlayheadMs] = useState(draft.trim.startMs);
-  const playerRef = useRef<{ seekTo: (time: number) => void } | null>(null);
 
   const paths = useMemo(
     () => draftPaths(Paths.document.uri, buildUserKey(draft.userId), draft.id),
     [draft.id, draft.userId],
   );
+  // P0: trim UI removed. Composition uses the persisted draft.trim as-is
+  // (new drafts are created full-range). No playhead/seek state: the Skia
+  // preview is the single player and loops on its own.
   const compositionDurationMs = draft.trim.endMs - draft.trim.startMs;
   const totalMemory = Device.totalMemory ?? null;
   const previewMaxLongSide = resolvePreviewMaxLongSide(totalMemory);
@@ -128,16 +125,13 @@ export function EditorScreen({
     };
   }, [totalMemory]);
 
-  // Playhead stays inside the trim window. Clamped at read time so no
-  // effect-driven setState is needed; trim edits clamp immediately below.
-  const clampedPlayhead = clampPlayhead(playheadMs, draft.trim);
-
+  // Playhead/seek removed with trim UI (P0). Duration is read-only here.
   const composition = useMemo(() => {
     try {
       return buildComposition({
         sourcePath: draft.source.path,
         trim: draft.trim,
-        audio: recordingVoice ? SILENT_AUDIO : draft.audio,
+        audio: draft.audio,
         maxLongSide: previewMaxLongSide,
       });
     } catch {
@@ -148,7 +142,6 @@ export function EditorScreen({
     draft.source.path,
     draft.trim,
     previewMaxLongSide,
-    recordingVoice,
   ]);
 
   const resources = useMemo(
@@ -166,22 +159,8 @@ export function EditorScreen({
     [draft.fit, editor.liveOverlays, resources],
   );
 
-  const closePanels = (): void => {
-    setActivePanel(null);
-    setStickerVisible(false);
+  const closeAudio = (): void => {
     setAudioVisible(false);
-  };
-
-  const toggleTrim = (): void => {
-    void hapticLight();
-    setStickerVisible(false);
-    setAudioVisible(false);
-    setActivePanel((current) => (current === "trim" ? null : "trim"));
-  };
-
-  const handleTrimChange = (trim: VideoDraftTrim): void => {
-    setPlayheadMs((current) => clampPlayhead(current, trim));
-    update((current) => ({ ...current, trim }));
   };
 
   const handleSelect = (id: string | null): void => {
@@ -196,7 +175,7 @@ export function EditorScreen({
   };
 
   const openNewText = (): void => {
-    closePanels();
+    closeAudio();
     setTextSheet({ mode: "new", initial: { ...DEFAULT_TEXT_INPUT } });
     setTextSheetKey((key) => key + 1);
   };
@@ -204,7 +183,7 @@ export function EditorScreen({
   const openEditText = (id: string): void => {
     const layer = draft.overlays.text.find((item) => item.id === id);
     if (!layer) return;
-    closePanels();
+    closeAudio();
     setTextSheet({
       mode: "edit",
       layerId: id,
@@ -241,32 +220,13 @@ export function EditorScreen({
     setTextSheet(null);
   };
 
-  const openStickers = (): void => {
-    closePanels();
-    setStickerVisible(true);
-  };
-
   const openAudio = (): void => {
-    closePanels();
+    setTextSheet(null);
     setAudioVisible(true);
   };
 
-  const handleScrubStart = (): void => undefined;
-  const handleScrubEnd = (): void => undefined;
-
-  const handlePlayheadChange = (ms: number): void => {
-    const clamped = clampPlayhead(ms, draft.trim);
-    setPlayheadMs(clamped);
-    const compositionTime = Math.max(0, (clamped - draft.trim.startMs) / 1000);
-    try {
-      playerRef.current?.seekTo(compositionTime);
-    } catch {
-      // Preview seek is best-effort; the draft trim is already updated.
-    }
-  };
-
   const hasDrawing = draft.overlays.drawing !== null;
-  const trimActive = activePanel === "trim";
+  const selectedMusic = draft.audio.music;
 
   return (
     <View testID="video-editor-screen" style={styles.root}>
@@ -282,9 +242,6 @@ export function EditorScreen({
         onSelect={handleSelect}
         onCommit={editor.commitLive}
         onEditText={openEditText}
-        onPlayer={(player: { seekTo: (time: number) => void } | null) => {
-          playerRef.current = player;
-        }}
         testID="video-editor-stage"
       />
 
@@ -331,12 +288,6 @@ export function EditorScreen({
           onPress={openNewText}
         />
         <ToolButton
-          icon="sticker"
-          label={t("videoEdit.toolSticker")}
-          testID="video-editor-tool-sticker"
-          onPress={openStickers}
-        />
-        <ToolButton
           icon="music"
           label={t("videoEdit.toolAudio")}
           testID="video-editor-tool-audio"
@@ -348,14 +299,35 @@ export function EditorScreen({
           }
           disabled={!VIDEO_MULTITRACK_AUDIO}
         />
-        <ToolButton
-          icon="film"
-          label={t("videoEdit.toolTrim")}
-          testID="video-editor-tool-trim"
-          onPress={toggleTrim}
-          selected={trimActive}
-        />
       </View>
+
+      {selectedMusic ? (
+        <View
+          style={[
+            styles.nowPlaying,
+            {
+              left: theme.space[4],
+              bottom: Math.max(insets.bottom, 12) + 76,
+              backgroundColor: theme.color.overlay,
+              borderRadius: theme.radius.full,
+            },
+          ]}
+          testID="video-editor-now-playing"
+        >
+          <PressableScale
+            accessibilityRole="button"
+            accessibilityLabel={selectedMusic.name}
+            onPress={openAudio}
+            testID="video-editor-now-playing-open"
+            style={styles.nowPlayingPress}
+          >
+            <Icon name="music" size="sm" color="textInverse" decorative />
+            <Text variant="caption" color="textInverse" numberOfLines={1}>
+              {selectedMusic.name}
+            </Text>
+          </PressableScale>
+        </View>
+      ) : null}
 
       <View
         style={[
@@ -470,18 +442,6 @@ export function EditorScreen({
             />
           </View>
         ) : null}
-        {trimActive ? (
-          <TrimPanel
-            source={draft.source}
-            trim={draft.trim}
-            playheadMs={clampedPlayhead}
-            onTrimChange={handleTrimChange}
-            onPlayheadChange={handlePlayheadChange}
-            onScrubStart={handleScrubStart}
-            onScrubEnd={handleScrubEnd}
-            onClose={() => setActivePanel(null)}
-          />
-        ) : null}
       </View>
 
       <TextEditorSheet
@@ -497,15 +457,6 @@ export function EditorScreen({
         onDone={finishText}
       />
 
-      <StickerSheet
-        visible={stickerVisible}
-        onClose={() => setStickerVisible(false)}
-        onSelect={(stickerId: string) => {
-          editor.addSticker(stickerId);
-          trackEvent(ANALYTICS_EVENTS.videoOverlayAdded, { kind: "sticker" });
-        }}
-      />
-
       <AudioSheet
         visible={audioVisible}
         onClose={() => setAudioVisible(false)}
@@ -515,7 +466,6 @@ export function EditorScreen({
         onAudioChange={(audio: VideoDraftAudio) =>
           update((current) => ({ ...current, audio }))
         }
-        onRecordingChange={setRecordingVoice}
       />
     </View>
   );
@@ -639,6 +589,17 @@ const styles = StyleSheet.create({
   toolbar: {
     position: "absolute",
     alignItems: "center",
+  },
+  nowPlaying: {
+    position: "absolute",
+    maxWidth: "62%",
+  },
+  nowPlayingPress: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
   },
   tool: {
     width: 56,

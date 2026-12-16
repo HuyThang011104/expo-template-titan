@@ -200,6 +200,7 @@
     "delete": "Xóa",
     "voiceVolume": "Âm lượng lồng tiếng",
     "record": "Thu lồng tiếng",
+    "voiceLegacy": "Bản nháp cũ có lồng tiếng — vẫn giữ khi xuất, không chỉnh được ở bản này.",
     "clipWarning": "Tổng âm lượng vượt 100%. Âm thanh xuất ra có thể bị méo.",
     "done": "Xong",
     "missingFile": "Một số tệp âm thanh bị thiếu và đã được gỡ khỏi bản nháp.",

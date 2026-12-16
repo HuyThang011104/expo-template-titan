@@ -16,19 +16,7 @@ const mockPlayer = {
   replace: jest.fn(),
 };
 
-const mockRecorder = {
-  phase: "idle" as "idle" | "counting" | "recording" | "saving",
-  start: jest.fn(),
-  stop: jest.fn(),
-  cancel: jest.fn(),
-  options: null as null | {
-    onRecorded: (uri: string, durationMs: number) => Promise<void>;
-    onError?: (error: unknown) => void;
-  },
-};
-
 const mockImportMusicTrack = jest.fn();
-const mockCopyVoiceRecording = jest.fn();
 const mockRemoveAudioFile = jest.fn(async (_uri: string) => undefined);
 const mockTrackEvent = jest.fn();
 
@@ -49,30 +37,7 @@ jest.mock("../../lib/audio-files", () => ({
     destination: string,
     options?: unknown,
   ) => mockImportMusicTrack(trackId, destination, options),
-  copyVoiceRecording: (
-    source: string,
-    destination: string,
-    durationMs: number,
-    volume: number,
-  ) => mockCopyVoiceRecording(source, destination, durationMs, volume),
   removeAudioFile: (uri: string) => mockRemoveAudioFile(uri),
-}));
-
-jest.mock("../../hooks/use-audio-recorder", () => ({
-  useVoiceRecorder: (options: typeof mockRecorder.options) => {
-    mockRecorder.options = options;
-    return {
-      phase: mockRecorder.phase,
-      countdown: 0,
-      elapsedMs: 0,
-      error: null,
-      busy: mockRecorder.phase !== "idle",
-      start: mockRecorder.start,
-      stop: mockRecorder.stop,
-      cancel: mockRecorder.cancel,
-      clearError: jest.fn(),
-    };
-  },
 }));
 
 jest.mock("../volume-slider", () => {
@@ -213,15 +178,9 @@ function renderSheet(
   );
 }
 
-describe("AudioSheet", () => {
+describe("AudioSheet (P0 TikTok-lite: music + 2 volumes, no voice)", () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    mockRecorder.phase = "idle";
-    mockCopyVoiceRecording.mockResolvedValue({
-      path: PATHS.voice,
-      durationMs: 4_000,
-      volume: 1,
-    });
   });
 
   it("lists ten tracks and copies the selected track into the draft", async () => {
@@ -323,6 +282,7 @@ describe("AudioSheet", () => {
   });
 
   it("copies a finished voice-over and lowers default music volume", async () => {
+    // P0 removed voice-over creation; legacy voice tracks only show a notice.
     const onAudioChange = jest.fn();
     await renderSheet(
       createDraft({
@@ -335,34 +295,21 @@ describe("AudioSheet", () => {
             durationMs: 20_000,
             volume: 0.8,
           },
-          voice: null,
+          voice: {
+            path: PATHS.voice,
+            durationMs: 4_000,
+            volume: 1,
+          },
         },
       }),
       onAudioChange,
     );
 
-    await mockRecorder.options?.onRecorded("file:///cache/voice.m4a", 4_000);
-
-    expect(mockCopyVoiceRecording).toHaveBeenCalledWith(
-      "file:///cache/voice.m4a",
-      PATHS.voice,
-      4_000,
-      1,
-    );
-    expect(onAudioChange).toHaveBeenCalledWith(
-      expect.objectContaining({
-        voice: expect.objectContaining({ path: PATHS.voice }),
-        music: expect.objectContaining({ volume: 0.5 }),
-      }),
-    );
-  });
-
-  it("starts recording at the composition duration", async () => {
-    const user = userEvent.setup();
-    await renderSheet();
-
-    await user.press(screen.getByTestId("video-voice-record"));
-    expect(mockRecorder.start).toHaveBeenCalledWith(30_000);
+    expect(
+      screen.getByText(
+        "This draft has a legacy voice-over — kept on export, not editable in this version.",
+      ),
+    ).toBeTruthy();
   });
 
   it("hides the original slider when the source has no audio", async () => {

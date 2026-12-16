@@ -1,10 +1,12 @@
 /**
- * Audio sheet (VC3.2, spec §4.7 / §8).
+ * Audio sheet — P0 TikTok-lite (spec §4.7 / §8).
  *
- * Original volume, the 10-track bundled catalog with a local preview, and a
- * single voice-over. Selecting a track copies the asset into the draft; all
- * playback and export then read that copy. `VIDEO_MULTITRACK_AUDIO` hides
- * music/voice if the audio acceptance gate ever fails.
+ * Original volume + the 10-track bundled catalog with a local preview.
+ * Voice-over UI was removed in P0 (scope: Text + Music + 2 volumes).
+ * Selecting a track copies the asset into the draft; all playback and
+ * export then read that copy. `VIDEO_MULTITRACK_AUDIO` hides music if
+ * the audio acceptance gate ever fails. Legacy voice tracks still parse
+ * and export, but the UI no longer creates them.
  */
 
 import { useAudioPlayer, useAudioPlayerStatus } from "expo-audio";
@@ -20,16 +22,11 @@ import { ANALYTICS_EVENTS, trackEvent } from "@/shared/analytics";
 import { t } from "@/shared/i18n";
 import { Button, Icon, Sheet, Text, useTheme } from "@/shared/ui";
 
-import { useVoiceRecorder } from "../hooks/use-audio-recorder";
 import {
-  DEFAULT_MUSIC_VOLUME,
-  DEFAULT_MUSIC_VOLUME_WITH_VOICE,
-  DEFAULT_VOICE_VOLUME,
   MAX_TOTAL_VOLUME_WARNING,
   VIDEO_MULTITRACK_AUDIO,
 } from "../lib/audio-config";
 import {
-  copyVoiceRecording,
   importMusicTrack,
   removeAudioFile,
 } from "../lib/audio-files";
@@ -44,7 +41,6 @@ import {
 import type {
   VideoDraft,
   VideoDraftAudio,
-  VideoDraftMusic,
 } from "../types";
 import { VolumeSlider } from "./volume-slider";
 
@@ -58,11 +54,10 @@ export type AudioSheetProps = {
   visible: boolean;
   onClose: () => void;
   draft: VideoDraft;
-  /** Trimmed composition duration (voice-over maximum). */
+  /** Trimmed composition duration (kept for compat; voice removed in P0). */
   durationMs: number;
   paths: VideoDraftPaths;
   onAudioChange: (audio: VideoDraftAudio) => void;
-  onRecordingChange?: (recording: boolean) => void;
 };
 
 export function AudioSheet({
@@ -72,8 +67,8 @@ export function AudioSheet({
   durationMs,
   paths,
   onAudioChange,
-  onRecordingChange,
 }: AudioSheetProps) {
+  void durationMs;
   const theme = useTheme();
   const player = useAudioPlayer(null, { updateInterval: 250 });
   const status = useAudioPlayerStatus(player);
@@ -82,45 +77,14 @@ export function AudioSheet({
   const [copyingTrackId, setCopyingTrackId] = useState<string | null>(null);
   const [previewingId, setPreviewingId] = useState<string | null>(null);
 
-  const recorder = useVoiceRecorder({
-    onRecorded: async (uri, recordedMs) => {
-      try {
-        const voice = await copyVoiceRecording(
-          uri,
-          paths.voice,
-          Math.min(recordedMs, durationMs),
-          DEFAULT_VOICE_VOLUME,
-        );
-        const music = draft.audio.music;
-        const nextMusic: VideoDraftMusic | null =
-          music && music.volume === DEFAULT_MUSIC_VOLUME
-            ? { ...music, volume: DEFAULT_MUSIC_VOLUME_WITH_VOICE }
-            : music;
-        onAudioChange({ ...draft.audio, music: nextMusic, voice });
-        setAudioError(null);
-      } catch (failure) {
-        setAudioError(asVideoComposerError(failure, "VOICE_RECORD_FAILED"));
-      }
-    },
-    onError: (error) => setAudioError(error),
-  });
-
-  useEffect(() => {
-    onRecordingChange?.(recorder.phase !== "idle");
-  }, [onRecordingChange, recorder.phase]);
-
-  const cancelRecording = recorder.cancel;
-
   // Closing the sheet stops external systems. Resetting local preview state is
   // done by the close handlers, not from an effect (no cascading renders).
   useEffect(() => {
     if (visible) return;
-    cancelRecording();
     player.pause();
-  }, [cancelRecording, player, visible]);
+  }, [player, visible]);
 
   const handleClose = (): void => {
-    cancelRecording();
     player.pause();
     setPreviewingId(null);
     onClose();
@@ -204,32 +168,13 @@ export function AudioSheet({
     });
   };
 
-  const changeVoiceVolume = (value: number): void => {
-    const voice = draft.audio.voice;
-    if (!voice) return;
-    onAudioChange({
-      ...draft.audio,
-      voice: { ...voice, volume: clampVolume(value) },
-    });
-  };
-
-  const startRecording = (): void => {
-    stopPreview();
-    void recorder.start(durationMs);
-  };
-
-  const deleteVoice = async (): Promise<void> => {
-    await removeAudioFile(paths.voice);
-    onAudioChange({ ...draft.audio, voice: null });
-  };
-
+  // P0: legacy voice tracks still count toward clipping so old drafts warn
+  // correctly, but the UI no longer edits them.
   const totalVolume =
     (draft.source.hasAudio ? draft.audio.originalVolume : 0) +
     (draft.audio.music?.volume ?? 0) +
     (draft.audio.voice?.volume ?? 0);
   const isPreviewing = previewingId !== null && status.playing;
-  const recording = recorder.phase === "recording";
-  const counting = recorder.phase === "counting";
 
   return (
     <Sheet
@@ -362,99 +307,11 @@ export function AudioSheet({
           ) : null}
         </View>
 
-        <View style={{ gap: theme.space[2] }}>
-          <View style={styles.sectionHeader}>
-            <Text variant="labelStrong">{t("videoAudio.voice")}</Text>
-            <Text variant="caption" color="textTertiary">
-              {`${t("videoAudio.maxDuration")} ${formatClock(durationMs)}`}
-            </Text>
-          </View>
-
-          {counting ? (
-            <View
-              style={[
-                styles.recordStatus,
-                {
-                  backgroundColor: theme.color.surfaceMuted,
-                  borderRadius: theme.radius.md,
-                },
-              ]}
-            >
-              <Text variant="title" color="primary">
-                {String(recorder.countdown)}
-              </Text>
-              <Text variant="caption" color="textSecondary">
-                {t("videoAudio.getReady")}
-              </Text>
-            </View>
-          ) : recording || recorder.phase === "saving" ? (
-            <View
-              style={[
-                styles.recordStatus,
-                {
-                  backgroundColor: theme.color.surfaceMuted,
-                  borderRadius: theme.radius.md,
-                },
-              ]}
-            >
-              <Text variant="title" color="danger">
-                {formatClock(recorder.elapsedMs)}
-              </Text>
-              <Button
-                title={t("videoAudio.stopRecording")}
-                size="sm"
-                variant="danger"
-                onPress={recorder.stop}
-                disabled={recorder.phase === "saving"}
-                testID="video-voice-stop"
-              />
-            </View>
-          ) : draft.audio.voice ? (
-            <View style={{ gap: theme.space[2] }}>
-              <Text variant="caption" color="textSecondary">
-                {`${t("videoAudio.recorded")} ${formatClock(
-                  draft.audio.voice.durationMs,
-                )}`}
-              </Text>
-              <View style={styles.previewRow}>
-                <Button
-                  title={t("videoAudio.reRecord")}
-                  size="sm"
-                  variant="secondary"
-                  onPress={() => {
-                    startRecording();
-                  }}
-                  testID="video-voice-record"
-                />
-                <Button
-                  title={t("videoAudio.delete")}
-                  size="sm"
-                  variant="ghost"
-                  onPress={() => {
-                    void deleteVoice();
-                  }}
-                  testID="video-voice-delete"
-                />
-              </View>
-              <VolumeSlider
-                label={t("videoAudio.voiceVolume")}
-                value={draft.audio.voice.volume}
-                onChange={changeVoiceVolume}
-                testID="video-voice-volume"
-              />
-            </View>
-          ) : (
-            <Button
-              title={t("videoAudio.record")}
-              icon="mic"
-              variant="secondary"
-              onPress={() => {
-                startRecording();
-              }}
-              testID="video-voice-record"
-            />
-          )}
-        </View>
+        {draft.audio.voice ? (
+          <Text variant="caption" color="warning" testID="video-voice-legacy">
+            {t("videoAudio.voiceLegacy")}
+          </Text>
+        ) : null}
 
         {totalVolume > MAX_TOTAL_VOLUME_WARNING ? (
           <Text variant="caption" color="warning" testID="video-audio-warning">
@@ -510,12 +367,6 @@ const styles = StyleSheet.create({
   previewRow: {
     flexDirection: "row",
     gap: 8,
-  },
-  recordStatus: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    padding: 12,
   },
 });
 

@@ -200,6 +200,7 @@
     "delete": "Delete",
     "voiceVolume": "Voice-over volume",
     "record": "Record voice-over",
+    "voiceLegacy": "This draft has a legacy voice-over — kept on export, not editable in this version.",
     "clipWarning": "Volumes add up beyond 100%. The exported audio may clip.",
     "done": "Done",
     "missingFile": "Some audio files were missing and were removed from this draft.",

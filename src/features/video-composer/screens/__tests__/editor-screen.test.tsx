@@ -23,7 +23,6 @@ jest.mock("@/shared/lib/haptics", () => ({
 }));
 
 jest.mock("../../lib/composition", () => ({
-  SILENT_AUDIO: { originalVolume: 0, music: null, voice: null },
   buildComposition: jest.fn(() => ({ duration: 1, items: [] })),
   createPreviewDrawFrame: jest.fn(() => () => undefined),
   ensureVideoMemoryConfigured: jest.fn(),
@@ -67,26 +66,9 @@ jest.mock("../../components/overlay-canvas", () => {
   };
 });
 
-jest.mock("../../components/trim-panel", () => {
-  const React = jest.requireActual<typeof import("react")>("react");
-  const { View } = jest.requireActual<typeof import("react-native")>("react-native");
-  return {
-    TrimPanel: ({ onClose }: { onClose: () => void }) =>
-      React.createElement(View, {
-        testID: "mock-trim-panel",
-        onClose,
-      } as unknown as Record<string, unknown>),
-  };
-});
-
 jest.mock("../../components/audio-sheet", () => {
   const React = jest.requireActual<typeof import("react")>("react");
   return { AudioSheet: () => React.createElement(React.Fragment, null) };
-});
-
-jest.mock("../../components/sticker-sheet", () => {
-  const React = jest.requireActual<typeof import("react")>("react");
-  return { StickerSheet: () => React.createElement(React.Fragment, null) };
 });
 
 jest.mock("../../components/text-editor-sheet", () => {
@@ -142,8 +124,8 @@ const DRAFT = {
   upload: null,
 } as unknown as VideoDraft;
 
-describe("EditorScreen (E3 hub)", () => {
-  it("renders chrome and the vertical toolbar, trim hidden by default", async () => {
+describe("EditorScreen (P0 TikTok-lite hub)", () => {
+  it("renders chrome and only text + audio tools, no trim/sticker", async () => {
     await render(
       <EditorScreen
         draft={DRAFT}
@@ -158,13 +140,42 @@ describe("EditorScreen (E3 hub)", () => {
     expect(screen.getByTestId("video-editor-chrome")).toBeTruthy();
     expect(screen.getByTestId("video-editor-toolbar")).toBeTruthy();
     expect(screen.getByTestId("video-editor-tool-text")).toBeTruthy();
-    expect(screen.getByTestId("video-editor-tool-sticker")).toBeTruthy();
     expect(screen.getByTestId("video-editor-tool-audio")).toBeTruthy();
-    expect(screen.getByTestId("video-editor-tool-trim")).toBeTruthy();
-    expect(screen.queryByTestId("mock-trim-panel")).toBeNull();
+    expect(screen.queryByTestId("video-editor-tool-sticker")).toBeNull();
+    expect(screen.queryByTestId("video-editor-tool-trim")).toBeNull();
+    expect(screen.queryByTestId("video-editor-now-playing")).toBeNull();
   });
 
-  it("toggles the trim panel exclusively via the toolbar", async () => {
+  it("shows the selected track name outside the audio sheet (P0 NowPlaying)", async () => {
+    const withMusic = {
+      ...DRAFT,
+      audio: {
+        originalVolume: 1,
+        music: {
+          trackId: "dev-01",
+          name: "Morning Light",
+          path: "file:///music.m4a",
+          durationMs: 20_000,
+          volume: 0.8,
+        },
+        voice: null,
+      },
+    } as unknown as VideoDraft;
+    await render(
+      <EditorScreen
+        draft={withMusic}
+        update={jest.fn()}
+        onBack={jest.fn()}
+        onNext={jest.fn()}
+        onClose={jest.fn()}
+      />,
+      { wrapper },
+    );
+    expect(screen.getByTestId("video-editor-now-playing")).toBeTruthy();
+    expect(screen.getByTestId("video-editor-now-playing-open")).toBeTruthy();
+  });
+
+  it("opens the audio sheet from the toolbar", async () => {
     const user = userEvent.setup();
     await render(
       <EditorScreen
@@ -176,9 +187,8 @@ describe("EditorScreen (E3 hub)", () => {
       />,
       { wrapper },
     );
-    await user.press(screen.getByTestId("video-editor-tool-trim"));
-    expect(screen.getByTestId("mock-trim-panel")).toBeTruthy();
-    await user.press(screen.getByTestId("video-editor-tool-trim"));
-    expect(screen.queryByTestId("mock-trim-panel")).toBeNull();
+    await user.press(screen.getByTestId("video-editor-tool-audio"));
+    // AudioSheet is mocked; pressing must not throw and toolbar stays.
+    expect(screen.getByTestId("video-editor-tool-audio")).toBeTruthy();
   });
 });
