@@ -97,6 +97,9 @@ const sourceSchema = z.object({
   bitDepth: z.union([z.literal(8), z.literal(10)]).nullable(),
   isHdr: z.boolean().nullable(),
   hasAudio: z.boolean(),
+  // Drafts written before the front-camera mirror fix omit this; default
+  // keeps them readable and preserves the old (unmirrored) export.
+  mirror: z.boolean().default(false),
 });
 
 const trimSchema = z

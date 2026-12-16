@@ -47,7 +47,10 @@ export type CaptureStepProps = {
   onRequestMicrophone: () => void;
   onOpenSettings: () => void;
   onChooseFromLibrary: () => void;
-  onRecorded: (uri: string) => void | Promise<void>;
+  onRecorded: (
+    uri: string,
+    facing: "front" | "back",
+  ) => void | Promise<void>;
   onClose: () => void;
   onError?: (message: string) => void;
   busy?: boolean;
@@ -131,13 +134,14 @@ export function CaptureStep({
     }, 200);
 
     try {
+      const activeFacing = facing;
       const result = await cameraRef.current.recordAsync({
         maxDuration: maxDurationMs / 1000,
         codec: "avc1",
       });
       if (!mountedRef.current) return;
       if (result?.uri) {
-        await onRecorded(result.uri);
+        await onRecorded(result.uri, activeFacing);
       } else {
         onError?.(t("videoCapture.recordingError"));
       }
@@ -151,6 +155,7 @@ export function CaptureStep({
   }, [
     busy,
     clearTimer,
+    facing,
     maxDurationMs,
     onError,
     onRecorded,
@@ -221,6 +226,11 @@ export function CaptureStep({
           videoBitrate={8_000_000}
           enableTorch={canUseFlash && torch}
           mute={!microphoneGranted}
+          // The recorded file stays unmirrored (single source of truth).
+          // The OS previews the front camera mirrored; the export/preview
+          // pipeline flips front-camera sources once so the saved video
+          // matches what the user saw while recording.
+          mirror={false}
         />
       ) : null}
 

@@ -179,13 +179,25 @@ function drawBaseFrame(
   width: number,
   height: number,
   fit: VideoFit,
+  mirror = false,
 ): void {
   "worklet";
   // Opaque black fill; kept allocation-light and free of Skia host objects.
   canvas.clear(new Float32Array([0, 0, 0, 1]));
   const frame = frames.main;
   if (frame) {
-    drawVideoFrame(canvas, frame, { x: 0, y: 0, width, height }, { fit });
+    if (mirror) {
+      // Front camera: the OS preview is mirrored but the recorded file is
+      // not. Flip only the video layer (overlays stay as placed) so the
+      // editor preview and the exported MP4 match what was recorded.
+      canvas.save();
+      canvas.translate(width, 0);
+      canvas.scale(-1, 1);
+      drawVideoFrame(canvas, frame, { x: 0, y: 0, width, height }, { fit });
+      canvas.restore();
+    } else {
+      drawVideoFrame(canvas, frame, { x: 0, y: 0, width, height }, { fit });
+    }
   }
 }
 
@@ -196,10 +208,11 @@ function drawBaseFrame(
 export function createDrawFrame(
   fit: VideoFit,
   overlay?: OverlayFrameSnapshot | null,
+  mirror = false,
 ): FrameDrawer {
   return ({ canvas, frames, width, height }) => {
     "worklet";
-    drawBaseFrame(canvas, frames, width, height, fit);
+    drawBaseFrame(canvas, frames, width, height, fit, mirror);
     if (overlay) {
       drawOverlays(canvas, overlay.overlays, overlay.resources, width, height);
     }
@@ -214,11 +227,12 @@ export function createPreviewDrawFrame(options: {
   fit: VideoFit;
   resources: OverlayDrawResources;
   liveOverlays: SharedValue<VideoDraftOverlays>;
+  mirror?: boolean;
 }): FrameDrawer {
-  const { fit, resources, liveOverlays } = options;
+  const { fit, resources, liveOverlays, mirror = false } = options;
   return ({ canvas, frames, width, height }) => {
     "worklet";
-    drawBaseFrame(canvas, frames, width, height, fit);
+    drawBaseFrame(canvas, frames, width, height, fit, mirror);
     drawOverlays(canvas, liveOverlays.value, resources, width, height);
   };
 }

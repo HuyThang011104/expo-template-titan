@@ -160,8 +160,9 @@ export function EditorScreen({
         fit: draft.fit,
         resources,
         liveOverlays: editor.liveOverlays,
+        mirror: draft.source.mirror ?? false,
       }),
-    [draft.fit, editor.liveOverlays, resources],
+    [draft.fit, draft.source.mirror, editor.liveOverlays, resources],
   );
 
   const closeSheets = useCallback((): void => {

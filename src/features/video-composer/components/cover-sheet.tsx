@@ -175,7 +175,12 @@ export function CoverSheet({
                   {thumbnail ? (
                     <Image
                       source={thumbnail}
-                      style={styles.image}
+                      style={[
+                        styles.image,
+                        source.mirror
+                          ? { transform: [{ scaleX: -1 }] }
+                          : undefined,
+                      ]}
                       contentFit="cover"
                     />
                   ) : (

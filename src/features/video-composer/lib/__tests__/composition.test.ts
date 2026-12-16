@@ -273,6 +273,75 @@ describe("createDrawFrame", () => {
       { fit: "contain" },
     );
   });
+
+  it("flips the video layer once for front-camera sources", () => {
+    const drawFrame = createDrawFrame("cover", null, true) as FrameDrawer;
+    const canvas = {
+      clear: jest.fn(),
+      save: jest.fn(),
+      translate: jest.fn(),
+      scale: jest.fn(),
+      restore: jest.fn(),
+    };
+    const frame = { id: 1 };
+
+    drawFrame({
+      canvas: canvas as never,
+      context: undefined,
+      videoComposition: buildComposition({
+        sourcePath: "/data/source.mp4",
+        trim: TRIM,
+        audio: SILENT_AUDIO,
+      }),
+      currentTime: 0,
+      frames: { main: frame as never },
+      width: 1080,
+      height: 1920,
+    });
+
+    // Mirror wraps only the video draw; overlays are drawn afterwards.
+    expect(canvas.save).toHaveBeenCalledTimes(1);
+    expect(canvas.translate).toHaveBeenCalledWith(1080, 0);
+    expect(canvas.scale).toHaveBeenCalledWith(-1, 1);
+    expect(engineMock.drawVideoFrame).toHaveBeenCalledWith(
+      canvas,
+      frame,
+      { x: 0, y: 0, width: 1080, height: 1920 },
+      { fit: "cover" },
+    );
+    expect(canvas.restore).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not flip back-camera sources", () => {
+    const drawFrame = createDrawFrame("cover", null, false) as FrameDrawer;
+    const canvas = {
+      clear: jest.fn(),
+      save: jest.fn(),
+      translate: jest.fn(),
+      scale: jest.fn(),
+      restore: jest.fn(),
+    };
+    const frame = { id: 1 };
+
+    drawFrame({
+      canvas: canvas as never,
+      context: undefined,
+      videoComposition: buildComposition({
+        sourcePath: "/data/source.mp4",
+        trim: TRIM,
+        audio: SILENT_AUDIO,
+      }),
+      currentTime: 0,
+      frames: { main: frame as never },
+      width: 1080,
+      height: 1920,
+    });
+
+    expect(canvas.save).not.toHaveBeenCalled();
+    expect(canvas.translate).not.toHaveBeenCalled();
+    expect(canvas.scale).not.toHaveBeenCalled();
+    expect(engineMock.drawVideoFrame).toHaveBeenCalled();
+  });
 });
 
 describe("export guards and buckets", () => {

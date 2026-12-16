@@ -58,6 +58,18 @@ describe("draft-schema P1 outline", () => {
     expect(parsed.overlays.text[0].outlineColor).toBe("#000000");
   });
 
+  it("defaults a pre-mirror source to unmirrored", () => {
+    const draft = createVideoDraft({
+      userId: "user-1",
+      source: source(),
+      trim: { startMs: 0, endMs: 10_000 },
+    });
+    const { mirror, ...legacySource } = draft.source;
+    expect(mirror).toBe(false);
+    const parsed = validateVideoDraft({ ...draft, source: legacySource });
+    expect(parsed.source.mirror).toBe(false);
+  });
+
   it("keeps explicit outline values", () => {
     const draft = createVideoDraft({
       userId: "user-1",

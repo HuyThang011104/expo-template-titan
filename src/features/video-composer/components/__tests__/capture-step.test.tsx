@@ -189,8 +189,37 @@ describe("CaptureStep", () => {
     });
 
     expect(cameraMock.stopRecording).toHaveBeenCalledTimes(1);
-    expect(onRecorded).toHaveBeenCalledWith("file:///recorded.mp4");
+    expect(onRecorded).toHaveBeenCalledWith("file:///recorded.mp4", "back");
 
     jest.useRealTimers();
+  });
+
+  it("reports the front camera so export can mirror to match the preview", async () => {
+    let resolveRecord: ((value: { uri: string }) => void) | null = null;
+    cameraMock.recordAsync.mockImplementation(
+      () =>
+        new Promise<{ uri: string }>((resolve) => {
+          resolveRecord = resolve;
+        }),
+    );
+    cameraMock.stopRecording.mockImplementation(() => {
+      resolveRecord?.({ uri: "file:///front.mp4" });
+    });
+    const onRecorded = jest.fn();
+
+    await render(<CaptureStep {...props({ onRecorded })} />, { wrapper });
+
+    await act(async () => {
+      fireEvent.press(screen.getByTestId("video-flip-button"));
+    });
+    await act(async () => {
+      fireEvent.press(screen.getByTestId("video-record-button"));
+    });
+    await act(async () => {
+      fireEvent.press(screen.getByTestId("video-record-button"));
+      await Promise.resolve();
+    });
+
+    expect(onRecorded).toHaveBeenCalledWith("file:///front.mp4", "front");
   });
 });

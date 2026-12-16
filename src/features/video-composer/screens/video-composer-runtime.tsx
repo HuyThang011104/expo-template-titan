@@ -214,6 +214,7 @@ function VideoComposerRuntimeInner({
       uri: string,
       mimeType: string,
       sourceKind: VideoSourceKind,
+      mirror = false,
     ): Promise<void> => {
       setIngestError(null);
       setBusy(true);
@@ -286,6 +287,9 @@ function VideoComposerRuntimeInner({
           bitDepth: metadata.bitDepth,
           isHdr: metadata.isHdr,
           hasAudio: metadata.hasAudio,
+          // Front-camera preview is mirrored by the OS while the recorded
+          // file is not; flag it so export flips once to match the preview.
+          mirror,
         };
 
         await create({
@@ -324,7 +328,8 @@ function VideoComposerRuntimeInner({
   );
 
   const handleRecorded = useCallback(
-    (uri: string) => ingestSource(uri, mimeForSource(uri), "camera"),
+    (uri: string, facing: "front" | "back") =>
+      ingestSource(uri, mimeForSource(uri), "camera", facing === "front"),
     [ingestSource],
   );
 

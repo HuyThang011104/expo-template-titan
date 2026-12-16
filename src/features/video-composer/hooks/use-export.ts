@@ -385,14 +385,18 @@ export function useExport(options: UseExportOptions): UseExportResult {
         trim: currentDraft.trim,
         audio: exportAudio,
       });
-      const drawFrame = createDrawFrame(currentDraft.fit, {
-        overlays: currentDraft.overlays,
-        resources: buildOverlayResources(
-          currentDraft.overlays,
-          EXPORT_WIDTH,
-          EXPORT_HEIGHT,
-        ),
-      });
+      const drawFrame = createDrawFrame(
+        currentDraft.fit,
+        {
+          overlays: currentDraft.overlays,
+          resources: buildOverlayResources(
+            currentDraft.overlays,
+            EXPORT_WIDTH,
+            EXPORT_HEIGHT,
+          ),
+        },
+        currentDraft.source.mirror ?? false,
+      );
       // Audio encoder options are set only when a track is actually audible,
       // so an all-zero mix still produces a silent MP4 (spec §8.4).
       const exportOptions = buildExportOptions(

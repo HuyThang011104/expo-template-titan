@@ -31,6 +31,14 @@ export type VideoDraftSource = {
   bitDepth: VideoBitDepth | null;
   isHdr: boolean | null;
   hasAudio: boolean;
+  /**
+   * True when the source was recorded with the front camera. The OS camera
+   * preview is mirrored but the recorded file is not, so the export/preview
+   * pipeline must flip horizontally once to keep WYSIWYG. Library imports
+   * are never mirrored. Optional for drafts written before the fix;
+   * absent means `false`.
+   */
+  mirror?: boolean;
 };
 
 export type VideoDraftTrim = {
