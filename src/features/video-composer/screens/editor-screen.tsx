@@ -1,18 +1,19 @@
 /**
- * E3 Editor hub — P0 TikTok-lite (plan `schedule/video-editor-tiktok-lite-plan.md`).
+ * E3 Editor hub — P2 TikTok-lite (plan `schedule/video-editor-tiktok-lite-plan.md`).
  *
  * TikTok-like single editor: one full-bleed Skia preview, vertical toolbar
- * on the right (Text / Audio). Trim panel, sticker sheet and voice-over UI
- * were removed in P0: TrimPanel created a second decoder + thumbnail
- * generation that lagged on real Android devices, and sticker selection
- * boxes never matched the rendered Skia image. Legacy stickers/drawings/
- * voice still render and export (backward-compat), but the UI no longer
- * creates them. No cover UI here — cover lives in Publish only.
+ * on the right (Text / Music / Volume). Trim panel, sticker sheet and
+ * voice-over UI were removed in P0: TrimPanel created a second decoder +
+ * thumbnail generation that lagged on real Android devices, and sticker
+ * selection boxes never matched the rendered Skia image. Legacy
+ * stickers/drawings/voice still render and export (backward-compat), but
+ * the UI no longer creates them. No cover UI here — cover lives in
+ * Publish only.
  */
 
 import * as Device from "expo-device";
 import { Paths } from "expo-file-system";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { StyleSheet, View, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -22,9 +23,12 @@ import { hapticLight, hapticWarning } from "@/shared/lib/haptics";
 import { Button, Icon, PressableScale, Text, useTheme } from "@/shared/ui";
 import type { IconName } from "@/shared/ui";
 
+import { removeAudioFile } from "../lib/audio-files";
 import { EditorChrome } from "../chrome/editor-chrome";
-import { AudioSheet } from "../components/audio-sheet";
+import { MusicPickerSheet } from "../components/music-picker-sheet";
+import { NowPlayingBar } from "../components/now-playing-bar";
 import { OverlayCanvas } from "../components/overlay-canvas";
+import { VolumeSheet } from "../components/volume-sheet";
 import {
   DEFAULT_TEXT_INPUT,
   TextEditorSheet,
@@ -95,7 +99,8 @@ export function EditorScreen({
 
   const [textSheet, setTextSheet] = useState<TextSheetState | null>(null);
   const [textSheetKey, setTextSheetKey] = useState(0);
-  const [audioVisible, setAudioVisible] = useState(false);
+  const [musicVisible, setMusicVisible] = useState(false);
+  const [volumeVisible, setVolumeVisible] = useState(false);
 
   const paths = useMemo(
     () => draftPaths(Paths.document.uri, buildUserKey(draft.userId), draft.id),
@@ -159,9 +164,10 @@ export function EditorScreen({
     [draft.fit, editor.liveOverlays, resources],
   );
 
-  const closeAudio = (): void => {
-    setAudioVisible(false);
-  };
+  const closeSheets = useCallback((): void => {
+    setMusicVisible(false);
+    setVolumeVisible(false);
+  }, []);
 
   const handleSelect = (id: string | null): void => {
     editor.select(id);
@@ -176,7 +182,7 @@ export function EditorScreen({
   };
 
   const openNewText = (): void => {
-    closeAudio();
+    closeSheets();
     setTextSheet({ mode: "new", initial: { ...DEFAULT_TEXT_INPUT } });
     setTextSheetKey((key) => key + 1);
   };
@@ -184,7 +190,7 @@ export function EditorScreen({
   const openEditText = (id: string): void => {
     const layer = draft.overlays.text.find((item) => item.id === id);
     if (!layer) return;
-    closeAudio();
+    closeSheets();
     setTextSheet({
       mode: "edit",
       layerId: id,
@@ -232,13 +238,36 @@ export function EditorScreen({
     setTextSheet(null);
   };
 
-  const openAudio = (): void => {
+  const openMusic = (): void => {
     setTextSheet(null);
-    setAudioVisible(true);
+    setVolumeVisible(false);
+    setMusicVisible(true);
+  };
+
+  const openVolume = (): void => {
+    setTextSheet(null);
+    setMusicVisible(false);
+    setVolumeVisible(true);
+  };
+
+  const removeMusic = (): void => {
+    const music = draft.audio.music;
+    if (!music) return;
+    void hapticWarning();
+    void removeAudioFile(paths.music);
+    update((current) => ({
+      ...current,
+      audio: { ...current.audio, music: null },
+    }));
   };
 
   const hasDrawing = draft.overlays.drawing !== null;
   const selectedMusic = draft.audio.music;
+  // P2: toolbar music badge shows the shortened track name.
+  const musicBadge =
+    selectedMusic && selectedMusic.name.length > 10
+      ? `${selectedMusic.name.slice(0, 10)}…`
+      : (selectedMusic?.name ?? null);
 
   return (
     <View testID="video-editor-screen" style={styles.root}>
@@ -303,14 +332,23 @@ export function EditorScreen({
         />
         <ToolButton
           icon="music"
-          label={t("videoEdit.toolAudio")}
-          testID="video-editor-tool-audio"
-          onPress={openAudio}
+          label={musicBadge ?? t("videoEdit.toolMusic")}
+          accessibilityLabel={selectedMusic?.name ?? t("videoEdit.toolMusic")}
+          testID="video-editor-tool-music"
+          onPress={openMusic}
           selected={
-            audioVisible ||
+            musicVisible ||
             draft.audio.music !== null ||
             draft.audio.voice !== null
           }
+          disabled={!VIDEO_MULTITRACK_AUDIO}
+        />
+        <ToolButton
+          icon="volume"
+          label={t("videoEdit.toolVolume")}
+          testID="video-editor-tool-volume"
+          onPress={openVolume}
+          selected={volumeVisible}
           disabled={!VIDEO_MULTITRACK_AUDIO}
         />
       </View>
@@ -322,24 +360,15 @@ export function EditorScreen({
             {
               left: theme.space[4],
               bottom: Math.max(insets.bottom, 12) + 76,
-              backgroundColor: theme.color.overlay,
-              borderRadius: theme.radius.full,
             },
           ]}
-          testID="video-editor-now-playing"
         >
-          <PressableScale
-            accessibilityRole="button"
-            accessibilityLabel={selectedMusic.name}
-            onPress={openAudio}
-            testID="video-editor-now-playing-open"
-            style={styles.nowPlayingPress}
-          >
-            <Icon name="music" size="sm" color="textInverse" decorative />
-            <Text variant="caption" color="textInverse" numberOfLines={1}>
-              {selectedMusic.name}
-            </Text>
-          </PressableScale>
+          <NowPlayingBar
+            trackName={selectedMusic.name}
+            durationMs={selectedMusic.durationMs}
+            onChange={openMusic}
+            onRemove={removeMusic}
+          />
         </View>
       ) : null}
 
@@ -473,11 +502,20 @@ export function EditorScreen({
         showDelete={textSheet?.mode === "edit"}
       />
 
-      <AudioSheet
-        visible={audioVisible}
-        onClose={() => setAudioVisible(false)}
+      <MusicPickerSheet
+        visible={musicVisible}
+        onClose={() => setMusicVisible(false)}
         draft={draft}
-        durationMs={compositionDurationMs}
+        paths={paths}
+        onAudioChange={(audio: VideoDraftAudio) =>
+          update((current) => ({ ...current, audio }))
+        }
+      />
+
+      <VolumeSheet
+        visible={volumeVisible}
+        onClose={() => setVolumeVisible(false)}
+        draft={draft}
         paths={paths}
         onAudioChange={(audio: VideoDraftAudio) =>
           update((current) => ({ ...current, audio }))
@@ -494,6 +532,7 @@ function ToolButton({
   onPress,
   selected = false,
   disabled = false,
+  accessibilityLabel,
 }: {
   icon: IconName;
   label: string;
@@ -501,6 +540,7 @@ function ToolButton({
   onPress: () => void;
   selected?: boolean;
   disabled?: boolean;
+  accessibilityLabel?: string;
 }) {
   const theme = useTheme();
   // E3: unselected tools sit on a dark scrim in both themes, so the
@@ -510,7 +550,7 @@ function ToolButton({
   return (
     <PressableScale
       accessibilityRole="button"
-      accessibilityLabel={label}
+      accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ selected, disabled }}
       disabled={disabled}
       onPress={onPress}
@@ -534,6 +574,7 @@ function ToolButton({
       <Text
         variant="caption"
         color={selected ? "onPrimary" : fg}
+        numberOfLines={1}
       >
         {label}
       </Text>

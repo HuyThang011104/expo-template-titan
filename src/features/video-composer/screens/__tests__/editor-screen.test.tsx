@@ -71,6 +71,40 @@ jest.mock("../../components/audio-sheet", () => {
   return { AudioSheet: () => React.createElement(React.Fragment, null) };
 });
 
+jest.mock("../../components/music-picker-sheet", () => {
+  const React = jest.requireActual<typeof import("react")>("react");
+  return { MusicPickerSheet: () => React.createElement(React.Fragment, null) };
+});
+
+jest.mock("../../components/volume-sheet", () => {
+  const React = jest.requireActual<typeof import("react")>("react");
+  return { VolumeSheet: () => React.createElement(React.Fragment, null) };
+});
+
+jest.mock("../../components/now-playing-bar", () => {
+  const React = jest.requireActual<typeof import("react")>("react");
+  const { Pressable, Text, View } =
+    jest.requireActual<typeof import("react-native")>("react-native");
+  return {
+    NowPlayingBar: ({
+      trackName,
+      onChange,
+    }: {
+      trackName: string;
+      onChange: () => void;
+    }) =>
+      React.createElement(
+        View,
+        { testID: "video-editor-now-playing" },
+        React.createElement(
+          Pressable,
+          { testID: "video-editor-now-playing-open", onPress: onChange },
+          React.createElement(Text, null, trackName),
+        ),
+      ),
+  };
+});
+
 jest.mock("../../components/text-editor-sheet", () => {
   const React = jest.requireActual<typeof import("react")>("react");
   return {
@@ -124,8 +158,8 @@ const DRAFT = {
   upload: null,
 } as unknown as VideoDraft;
 
-describe("EditorScreen (P0 TikTok-lite hub)", () => {
-  it("renders chrome and only text + audio tools, no trim/sticker", async () => {
+describe("EditorScreen (P2 TikTok-lite hub)", () => {
+  it("renders chrome and text + music + volume tools, no trim/sticker", async () => {
     await render(
       <EditorScreen
         draft={DRAFT}
@@ -140,13 +174,15 @@ describe("EditorScreen (P0 TikTok-lite hub)", () => {
     expect(screen.getByTestId("video-editor-chrome")).toBeTruthy();
     expect(screen.getByTestId("video-editor-toolbar")).toBeTruthy();
     expect(screen.getByTestId("video-editor-tool-text")).toBeTruthy();
-    expect(screen.getByTestId("video-editor-tool-audio")).toBeTruthy();
+    expect(screen.getByTestId("video-editor-tool-music")).toBeTruthy();
+    expect(screen.getByTestId("video-editor-tool-volume")).toBeTruthy();
+    expect(screen.queryByTestId("video-editor-tool-audio")).toBeNull();
     expect(screen.queryByTestId("video-editor-tool-sticker")).toBeNull();
     expect(screen.queryByTestId("video-editor-tool-trim")).toBeNull();
     expect(screen.queryByTestId("video-editor-now-playing")).toBeNull();
   });
 
-  it("shows the selected track name outside the audio sheet (P0 NowPlaying)", async () => {
+  it("shows the NowPlaying bar with the track name after the picker closes (P2)", async () => {
     const withMusic = {
       ...DRAFT,
       audio: {
@@ -175,7 +211,7 @@ describe("EditorScreen (P0 TikTok-lite hub)", () => {
     expect(screen.getByTestId("video-editor-now-playing-open")).toBeTruthy();
   });
 
-  it("opens the audio sheet from the toolbar", async () => {
+  it("opens the music and volume sheets from the toolbar", async () => {
     const user = userEvent.setup();
     await render(
       <EditorScreen
@@ -187,8 +223,10 @@ describe("EditorScreen (P0 TikTok-lite hub)", () => {
       />,
       { wrapper },
     );
-    await user.press(screen.getByTestId("video-editor-tool-audio"));
-    // AudioSheet is mocked; pressing must not throw and toolbar stays.
-    expect(screen.getByTestId("video-editor-tool-audio")).toBeTruthy();
+    await user.press(screen.getByTestId("video-editor-tool-music"));
+    // Sheets are mocked; pressing must not throw and toolbar stays.
+    expect(screen.getByTestId("video-editor-tool-music")).toBeTruthy();
+    await user.press(screen.getByTestId("video-editor-tool-volume"));
+    expect(screen.getByTestId("video-editor-tool-volume")).toBeTruthy();
   });
 });
