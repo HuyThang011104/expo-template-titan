@@ -14,6 +14,7 @@ import Animated, {
 } from "react-native-reanimated";
 
 import { motion } from "../theme/primitive";
+import { useAppearancePreferencesOptional } from "../appearance/appearance-preference";
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
@@ -26,8 +27,9 @@ export type PressableScaleProps = Omit<PressableProps, "style"> & {
 };
 
 /**
- * Pressable with the shared scale + opacity feedback. Reduce motion keeps the
- * opacity and drops the scale. Callers still own `onPress` and `testID`.
+ * Pressable with the shared scale + opacity feedback. Reduce motion (system
+ * or the S5 Appearance preference) keeps the opacity and drops the scale.
+ * Callers still own `onPress` and `testID`.
  */
 export function PressableScale({
   onPress,
@@ -40,7 +42,11 @@ export function PressableScale({
   children,
   ...rest
 }: PressableScaleProps) {
-  const reduceMotion = useReducedMotion();
+  const systemReduceMotion = useReducedMotion();
+  // S5 preference is app-level (works on web/no OS setting too).
+  const preferenceReduceMotion =
+    useAppearancePreferencesOptional()?.reduceMotion ?? false;
+  const reduceMotion = systemReduceMotion || preferenceReduceMotion;
   const pressed = useSharedValue(0);
 
   const animatedStyle = useAnimatedStyle(() => {

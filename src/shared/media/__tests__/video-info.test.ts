@@ -22,6 +22,11 @@ describe("getLocalVideoMetadata", () => {
       height: 720,
       durationMs: 1500,
       fileSize: 1024,
+      rotationDegrees: 0,
+      codec: null,
+      bitDepth: null,
+      isHdr: null,
+      hasAudio: false,
       source: "picker",
     });
   });
@@ -40,6 +45,11 @@ describe("getLocalVideoMetadata", () => {
       height: 0,
       durationMs: 0,
       fileSize: null,
+      rotationDegrees: 0,
+      codec: null,
+      bitDepth: null,
+      isHdr: null,
+      hasAudio: false,
       source: "picker",
     });
   });

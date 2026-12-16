@@ -14,7 +14,7 @@ import { hapticLight } from "../../../../shared/lib/haptics";
 import { createQueryClient } from "../../../../shared/query/query-client";
 import { ThemeProvider } from "../../../../shared/ui/theme/theme-provider";
 import { mockPost1 } from "../../__fixtures__";
-import { hydrateFeedItem } from "../../cache";
+import { hydratePost } from "../../cache";
 import type { Post } from "../../model";
 import { PostActions } from "../post-actions";
 
@@ -34,13 +34,6 @@ jest.mock("../../../../shared/lib/haptics", () => ({
   hapticSuccess: jest.fn(async () => {}),
   hapticWarning: jest.fn(async () => {}),
 }));
-
-const author = {
-  id: "u-1",
-  handle: "ava",
-  displayName: "Ava Stone",
-  avatarUrl: null,
-};
 
 function makeWrapper(qc: QueryClient) {
   return function Wrapper({ children }: { children: ReactNode }) {
@@ -66,7 +59,7 @@ describe("PostActions", () => {
 
   it("calls back for comment", async () => {
     const qc = createQueryClient();
-    hydrateFeedItem(qc, { post: mockPost1, author });
+    hydratePost(qc, mockPost1);
     const onCommentPress = jest.fn();
 
     await render(<PostActions postId="p-1" onCommentPress={onCommentPress} />, {
@@ -79,7 +72,7 @@ describe("PostActions", () => {
 
   it("fires the light haptic when liking but not when unliking", async () => {
     const qc = createQueryClient();
-    hydrateFeedItem(qc, { post: mockPost1, author });
+    hydratePost(qc, mockPost1);
 
     const realFetch = global.fetch;
     global.fetch = jest.fn(async () =>
@@ -101,7 +94,7 @@ describe("PostActions", () => {
   it("hides the count at zero", async () => {
     const qc = createQueryClient();
     const zeroPost: Post = { ...mockPost1, likeCount: 0 };
-    hydrateFeedItem(qc, { post: zeroPost, author });
+    hydratePost(qc, zeroPost);
 
     await render(<PostActions postId="p-1" />, { wrapper: makeWrapper(qc) });
 

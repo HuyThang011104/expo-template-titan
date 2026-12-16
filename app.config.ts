@@ -43,6 +43,9 @@ const config: ExpoConfig = {
     icon: "./assets/expo.icon",
     bundleIdentifier: BUNDLE_IDS[variant],
     supportsTablet: false,
+    // Export compliance: only HTTPS/TLS and OS crypto (SecureStore). Set so the
+    // ITSAppUsesNonExemptEncryption prompt never blocks a build/submission.
+    config: { usesNonExemptEncryption: false },
     // Staging universal link. This config owns associatedDomains; the plugin only dedupes.
     associatedDomains: ["applinks:titan.example"],
   },
@@ -92,9 +95,32 @@ const config: ExpoConfig = {
     "expo-video",
     "expo-audio",
     "expo-sqlite",
-    // Sentry sourcemaps + native init. Org/project/token come from build env; missing token only skips upload.
+    // Video composer engine: WebGPU must run before build-properties so the
+    // latter can raise minSdk 26 -> 28.
+    "react-native-webgpu",
+    [
+      "expo-build-properties",
+      {
+        android: { minSdkVersion: 28 },
+        ios: { deploymentTarget: "16.4" },
+      },
+    ],
+    // Camera permissions must land before Titan's permission messages.
+    [
+      "expo-camera",
+      {
+        recordAudioAndroid: true,
+        barcodeScannerEnabled: false,
+      },
+    ],
+    // Sentry sourcemaps + native init. A missing SENTRY_AUTH_TOKEN does NOT
+    // skip upload — the Xcode bundle phase fails the build. Simulator/dev
+    // profiles opt out via SENTRY_DISABLE_AUTO_UPLOAD=true in eas.json.
+    // To get symbolicated releases on preview/production, pass
+    // { organization, project } here and set SENTRY_AUTH_TOKEN as an EAS secret.
     "@sentry/react-native/expo",
     "./plugins/with-titan-permissions",
+    "./plugins/with-video-composer",
   ],
   experiments: {
     typedRoutes: true,

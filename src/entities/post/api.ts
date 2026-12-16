@@ -1,26 +1,43 @@
 /**
  * Post remote API.
  *
+ * - Backend video/content/feed calls unwrap the gateway envelope once.
  * - Calls `client`, validates via `parsePost`, returns `Post | null`.
  * - No caching here; only `cache.ts` writes the cache.
  */
 
-import { client } from "@/shared/api";
-import { endpoints } from "@/shared/api/endpoints";
+import { client, endpoints, unwrapData } from "@/shared/api";
 import { logger } from "@/shared/observability/logger";
 
-import type { FeedWireItem, Post } from "./model";
-import { parseFeedWireItem, parsePost } from "./schema";
+import type { Post } from "./model";
+import { parsePost, type CreateContentPostRequest } from "./schema";
 
 export type FetchOptions = {
   fetchImpl?: typeof fetch;
 };
 
-/** GET `/posts/:id` → `Post | null`. */
+export type CreatePostIdOptions = FetchOptions & {
+  timeoutMs?: number;
+  signal?: AbortSignal;
+};
+
+function parsePostId(payload: unknown): string | null {
+  const data = unwrapData<{ postId?: unknown }>(payload);
+  return typeof data?.postId === "string" && data.postId.length > 0
+    ? data.postId
+    : null;
+}
+
+/** GET `/api/content/posts/:id` → `Post | null`. */
 export async function fetchPost(id: string, opts: FetchOptions = {}): Promise<Post | null> {
-  const data = await client.get<unknown>(`/posts/${encodeURIComponent(id)}`, {
+  const payload = await client.get<unknown>(endpoints.contentPost(id), {
     fetchImpl: opts.fetchImpl,
   });
+  const data = unwrapData<unknown>(payload);
+  if (data === null) {
+    logger.warn("[post] invalid post envelope", { postId: id });
+    return null;
+  }
   return parsePost(data);
 }
 
@@ -41,7 +58,7 @@ export async function likePostRemote(
 }
 
 /**
- * POST `/posts` with `{ body, mediaIds }` → `Post | null`.
+ * POST `/api/content/posts` with `{ body, mediaIds }` → hydrate the new post.
  * Throws on transport/HTTP errors (callers decide retry vs outbox);
  * `null` only means the server payload failed schema validation.
  */
@@ -50,12 +67,40 @@ export async function createPostRemote(
   mediaIds: string[],
   opts: FetchOptions = {},
 ): Promise<Post | null> {
-  const data = await client.post<unknown>(
-    endpoints.createPost(),
-    { body, mediaIds },
+  const payload = await client.post<unknown>(
+    endpoints.createContentPost(),
+    { content: body, mediaIds },
     { fetchImpl: opts.fetchImpl },
   );
-  return parsePost(data);
+  const postId = parsePostId(payload);
+  if (!postId) {
+    logger.warn("[post] invalid create-post response");
+    return null;
+  }
+  return fetchPost(postId, opts);
+}
+
+/**
+ * POST `/api/content/posts` with the backend create contract (P2 publish,
+ * P4 cover-optional validation).
+ * Returns `{ postId }` only; the caller hydrates with `fetchPost` and treats
+ * a failed hydrate as a published post with a delayed feed update.
+ */
+export async function createContentPostRemote(
+  request: CreateContentPostRequest,
+  opts: CreatePostIdOptions = {},
+): Promise<string | null> {
+  const payload = await client.post<unknown>(endpoints.createContentPost(), request, {
+    fetchImpl: opts.fetchImpl,
+    timeoutMs: opts.timeoutMs ?? 30_000,
+    signal: opts.signal,
+  });
+  const postId = parsePostId(payload);
+  if (!postId) {
+    logger.warn("[post] invalid create-content-post response");
+    return null;
+  }
+  return postId;
 }
 
 /**
@@ -92,12 +137,12 @@ export async function deletePostRemote(id: string, opts: FetchOptions = {}): Pro
 }
 
 export type UserPostsPage = {
-  items: FeedWireItem[];
+  items: Post[];
   nextCursor: string | null;
 };
 
 /**
- * GET `/users/:id/posts?cursor=` → parsed wire items.
+ * GET `/users/:id/posts?cursor=` → parsed posts (no author wrapper).
  * `null` only when the page shape itself is invalid; individual bad
  * items are skipped (same rule as the home feed).
  */
@@ -119,9 +164,9 @@ export async function fetchUserPostsRemote(
     return null;
   }
   const raw = data as { items: unknown[]; nextCursor?: unknown };
-  const items: FeedWireItem[] = [];
+  const items: Post[] = [];
   for (const item of raw.items) {
-    const parsed = parseFeedWireItem(item);
+    const parsed = parsePost(item);
     if (parsed) items.push(parsed);
   }
   return {

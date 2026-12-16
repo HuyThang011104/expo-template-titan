@@ -1,0 +1,39 @@
+# Overlay assets
+
+## Fonts
+
+Bundled under OFL-1.1. The generated `overlay-assets.generated.ts` embeds the
+font bytes so both the preview worklet runtime and the export runtime can
+decode them.
+
+| Role  | File                        | Family         | License  | Vietnamese glyphs          |
+| ----- | --------------------------- | -------------- | -------- | -------------------------- |
+| Sans  | BeVietnamPro-Regular.ttf    | Be Vietnam Pro | OFL-1.1  | Yes (designed for it)      |
+| Serif | Lora-Variable.ttf           | Lora           | OFL-1.1  | Yes                        |
+| Mono  | JetBrainsMono-Variable.ttf  | JetBrains Mono | OFL-1.1  | Partial; falls back to Sans |
+
+Sans, Source: https://github.com/google/fonts/tree/main/ofl/bevietnampro
+Serif, Source: https://github.com/google/fonts/tree/main/ofl/lora
+Mono, Source: https://github.com/google/fonts/tree/main/ofl/jetbrainsmono
+
+Text paragraphs request the selected family followed by `TitanSans`, so
+missing glyphs (including Vietnamese diacritics in the mono face) fall back to
+Be Vietnam Pro. `TitanSans` is always registered in the paragraph provider.
+
+## Stickers
+
+3 packs x 8 PNG, 512x512, transparent background, generated for this project
+from simple geometric primitives. Released CC0-1.0.
+
+- `shapes-*`: heart, star, circle, square, triangle, diamond, bolt, burst
+- `faces-*`: happy, laugh, wink, cool, love, sad, surprised, sleepy
+- `marks-*`: check, cross, plus, minus, exclaim, question, arrow, sparkle
+
+## Regenerating
+
+```bash
+node scripts/generate-overlay-assets.mjs
+```
+
+Commit both the source files under `assets/overlay/` and the generated
+`src/features/video-composer/lib/overlay-assets.generated.ts`.

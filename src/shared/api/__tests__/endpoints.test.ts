@@ -15,9 +15,9 @@ describe("endpoints", () => {
   });
 
   it("builds cursor pages only when a cursor exists", () => {
-    expect(endpoints.homeFeed()).toBe("/feed/home");
-    expect(endpoints.homeFeed(null)).toBe("/feed/home");
-    expect(endpoints.homeFeed("a/b")).toBe("/feed/home?cursor=a%2Fb");
+    expect(endpoints.homeFeed()).toBe("/api/feed/home-main");
+    expect(endpoints.homeFeed(null)).toBe("/api/feed/home-main");
+    expect(endpoints.homeFeed("a/b")).toBe("/api/feed/home-main?cursor=a%2Fb");
     expect(endpoints.notifications()).toBe("/notifications");
     expect(endpoints.notifications("n2")).toBe("/notifications?cursor=n2");
     expect(endpoints.conversationMessages("c1")).toBe("/conversations/c1/messages");
@@ -26,6 +26,18 @@ describe("endpoints", () => {
   it("builds the notification mark-read path with encoding", () => {
     expect(endpoints.markNotificationRead("n-1")).toBe("/notifications/n-1/read");
     expect(endpoints.markNotificationRead("n 2")).toBe("/notifications/n%202/read");
+  });
+
+  it("builds backend content/media paths", () => {
+    expect(endpoints.createContentPost()).toBe("/api/content/posts");
+    expect(endpoints.contentPost("p 1")).toBe("/api/content/posts/p%201");
+    expect(endpoints.mediaVideoInit()).toBe("/api/media/videos/init");
+    expect(endpoints.mediaVideoNotifyUploaded("m1")).toBe(
+      "/api/media/videos/m1/notify-uploaded",
+    );
+    expect(endpoints.mediaImagePresign()).toBe("/api/media/images/presign");
+    expect(endpoints.media("m1")).toBe("/api/media/m1");
+    expect(endpoints.mediaConfirm("m1")).toBe("/api/media/m1/confirm");
   });
 
   it("builds moderation paths with encoding", () => {

@@ -23,6 +23,7 @@ jest.mock("expo-splash-screen", () => ({
 }));
 
 type WirePostItem = { post: { id: string; authorId: string }; author: { id: string } };
+type BackendPostItem = { id: string; actorId: string };
 type WireCommentItem = { comment: { id: string; authorId: string }; author: { id: string } };
 
 async function getWire<T>(path: string, fetchImpl: typeof fetch): Promise<T> {
@@ -58,9 +59,12 @@ describe("block enforcement everywhere (G2.3)", () => {
     const blocked = await blockUserRemote("u-feed-4", { fetchImpl });
     expect(blocked?.blockedByMe).toBe(true);
 
-    const feed = await getWire<{ items: WirePostItem[] }>(endpoints.homeFeed(), fetchImpl);
-    expect(feed.items.length).toBeGreaterThan(0);
-    expect(feed.items.every((item) => item.post.authorId !== "u-feed-4")).toBe(true);
+    const feed = await getWire<{ data: { items: BackendPostItem[] } }>(
+      endpoints.homeFeed(),
+      fetchImpl,
+    );
+    expect(feed.data.items.length).toBeGreaterThan(0);
+    expect(feed.data.items.every((item) => item.actorId !== "u-feed-4")).toBe(true);
 
     const search = await getWire<{ users: { id: string }[]; items: WirePostItem[] }>(
       endpoints.search("noah", null),
@@ -76,7 +80,7 @@ describe("block enforcement everywhere (G2.3)", () => {
     expect(tag.postCount).toBe(1);
     expect(tag.items.every((item) => item.post.authorId !== "u-feed-4")).toBe(true);
 
-    const profile = await getWire<{ items: WirePostItem[] }>(
+    const profile = await getWire<{ items: BackendPostItem[] }>(
       endpoints.userPosts("u-feed-4", null),
       fetchImpl,
     );

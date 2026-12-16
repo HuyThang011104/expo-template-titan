@@ -15,7 +15,6 @@ import { fetchUserPostsRemote, likePostRemote } from "../api";
 import { useUserPosts } from "../queries";
 import { createMockFetch } from "../../../shared/api/mock-handlers";
 import { createQueryClient } from "../../../shared/query/query-client";
-import { queryKeys } from "../../../shared/query/query-keys";
 
 jest.mock("../../../shared/storage/secure", () => ({
   getSecureItem: jest.fn(async () => null),
@@ -38,14 +37,13 @@ function setup() {
 }
 
 describe("fetchUserPostsRemote", () => {
-  it("returns only that author's posts with authors attached", async () => {
+  it("returns only that author's posts (no author wrapper)", async () => {
     const { fetchImpl } = setup();
     const page = await fetchUserPostsRemote("u-1", null, { fetchImpl });
     expect(page).not.toBeNull();
     expect(page?.items.length).toBeGreaterThan(0);
-    for (const item of page?.items ?? []) {
-      expect(item.post.authorId).toBe("u-1");
-      expect(item.author.id).toBe("u-1");
+    for (const post of page?.items ?? []) {
+      expect(post.authorId).toBe("u-1");
     }
     expect(page?.nextCursor).toBeNull();
   });
@@ -59,7 +57,7 @@ describe("fetchUserPostsRemote", () => {
 });
 
 describe("useUserPosts", () => {
-  it("hydrates canonical posts + authors for the profile list", async () => {
+  it("hydrates canonical posts for the profile list", async () => {
     const { qc, fetchImpl, wrapper } = setup();
     const { result } = await renderHook(() => useUserPosts("u-1", { fetchImpl }), { wrapper });
 
@@ -70,7 +68,6 @@ describe("useUserPosts", () => {
     expect(result.current.postIds.length).toBeGreaterThan(0);
     const firstId = result.current.postIds[0] ?? "";
     expect(getPostData(qc, firstId)?.authorId).toBe("u-1");
-    expect(qc.getQueryData(queryKeys.user("u-1"))).toBeDefined();
   });
 
   it("prefetchPost warms a post outside the user's own list", async () => {

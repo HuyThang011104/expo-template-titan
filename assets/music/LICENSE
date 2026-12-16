@@ -1,0 +1,12 @@
+Titan video composer — bundled music catalog (dev-only)
+
+The ten `dev-*.m4a` files in this folder are synthesized placeholders created
+for this repository. They contain no third-party samples, recordings, or
+melodies. They are dedicated to the public domain under CC0 1.0:
+
+  https://creativecommons.org/publicdomain/zero/1.0/
+
+These tracks are development assets only. Before shipping a production build,
+replace them with music that has documented commercial licensing (or move the
+catalog to a remote, licensed source). Do not ship these placeholders as
+production music.

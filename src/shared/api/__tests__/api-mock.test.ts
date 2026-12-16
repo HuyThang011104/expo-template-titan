@@ -35,9 +35,9 @@ describe("mock backend switch", () => {
     });
     if (!client) throw new Error("expected client to load");
     const data = await client.get<{
-      items: { post: { id: string } }[];
-    }>("/feed/home", { auth: false });
-    expect(data.items[0]?.post.id).toBe("feed-p-1");
+      data: { items: { id: string }[] };
+    }>("/api/feed/home-main", { auth: false });
+    expect(data.data.items[0]?.id).toBe("feed-p-1");
   });
 
   it("does not touch the mock backend when disabled", async () => {

@@ -12,7 +12,6 @@ import type { ReactNode } from "react";
 import { getPostData, likePost, likePostRemote } from "../../../../entities/post";
 import { createMockFetch } from "../../../../shared/api/mock-handlers";
 import { createQueryClient } from "../../../../shared/query/query-client";
-import { queryKeys } from "../../../../shared/query/query-keys";
 import { useHomeFeed } from "../use-home-feed";
 
 jest.mock("../../../../shared/storage/secure", () => ({
@@ -38,7 +37,7 @@ function setup() {
 }
 
 describe("useHomeFeed", () => {
-  it("hydrates the first page into canonical post + author cache", async () => {
+  it("hydrates the first page as backend posts only", async () => {
     const { qc, fetchImpl, wrapper } = setup();
     const { result } = await renderHook(() => useHomeFeed({ fetchImpl }), { wrapper });
 
@@ -52,7 +51,7 @@ describe("useHomeFeed", () => {
     const firstId = ids[0] ?? "";
     const post = getPostData(qc, firstId);
     expect(post?.id).toBe(firstId);
-    expect(qc.getQueryData(queryKeys.user(post?.authorId ?? ""))).toBeDefined();
+    expect(post?.visibilityScope).toBe("PUBLIC");
   });
 
   // G2.3: safety-hidden (lucas ×5, reverse-block) + followers-only (ella ×5)

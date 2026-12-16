@@ -11,9 +11,12 @@ export type { Notification, NotificationId, NotificationKind } from "./model";
 export { parseNotification } from "./schema";
 export {
   DEFAULT_NOTIF_PREFS,
+  DEFAULT_QUIET_HOURS,
   prefKeyForKind,
   type NotifPrefKey,
   type NotifPrefs,
+  type NotifToggleKey,
+  type QuietHours,
 } from "./prefs";
 export { parseNotifPrefs, parseUpdateNotifPrefsInput } from "./prefs-schema";
 export {
@@ -26,6 +29,7 @@ export {
   isKindMuted,
   setNotifPrefs,
   updateNotifPref,
+  updateQuietHours,
 } from "./prefs-cache";
 export {
   fetchNotification,
@@ -56,6 +60,7 @@ export {
   useNotifications,
   useUnreadCount,
   useUpdateNotifPref,
+  useUpdateQuietHours,
   type NotificationsPage,
   type QueryFetchOptions as UseNotificationOptions,
 } from "./queries";

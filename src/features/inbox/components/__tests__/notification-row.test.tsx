@@ -64,6 +64,10 @@ const actor: User = {
     messageAudience: "everyone",
     postVisibility: "public",
     tagAudience: "everyone",
+    isPrivate: false,
+    mentionAudience: "everyone",
+    storyAudience: "everyone",
+    sensitiveFilter: "allow",
   },
 };
 
@@ -75,7 +79,45 @@ function postWith(media: PostMedia[]): Post {
     media,
     likeCount: 0,
     likedByMe: false,
+    visibilityScope: "PUBLIC",
     createdAt: "2026-10-28T09:00:00.000Z",
+  };
+}
+
+function imageMedia(url: string): PostMedia {
+  return {
+    kind: "image",
+    mediaId: url,
+    displayUrl: {
+      kind: "image-public",
+      mediaId: url,
+      visibility: "PUBLIC",
+      basePath: url,
+      thumbnail: url,
+      original: url,
+    },
+    status: "READY",
+    visibility: "PUBLIC",
+    url,
+  };
+}
+
+function videoMedia(url: string): PostMedia {
+  return {
+    kind: "video",
+    mediaId: url,
+    displayUrl: {
+      kind: "video-public",
+      mediaId: url,
+      visibility: "PUBLIC",
+      playbackUrl: url,
+      thumbnailUrl: url,
+    },
+    status: "READY",
+    visibility: "PUBLIC",
+    playbackUrl: url,
+    thumbnailUrl: url,
+    expiresAt: null,
   };
 }
 
@@ -105,7 +147,7 @@ function renderRow(qc: QueryClient) {
 describe("NotificationRow thumbnail", () => {
   it("renders an image thumbnail from the post cache", async () => {
     const qc = setup();
-    setPost(qc, postWith([{ kind: "image", url: "https://example.com/photo.jpg" }]));
+    setPost(qc, postWith([imageMedia("https://example.com/photo.jpg")]));
 
     await renderRow(qc);
 
@@ -135,7 +177,7 @@ describe("NotificationRow thumbnail", () => {
 
   it("renders a play badge for a video without fetching a poster", async () => {
     const qc = setup();
-    setPost(qc, postWith([{ kind: "video", url: "https://example.com/clip.mp4" }]));
+    setPost(qc, postWith([videoMedia("https://example.com/clip.mp4")]));
 
     await renderRow(qc);
 

@@ -15,7 +15,27 @@ export const privacySettingsSchema = z.object({
   messageAudience: z.enum(["everyone", "following", "none"]),
   postVisibility: z.enum(["public", "followers"]),
   tagAudience: z.enum(["everyone", "following", "none"]),
+  // S3 additions stay optional so old fixtures/snapshots keep parsing.
+  isPrivate: z.boolean().optional(),
+  mentionAudience: z.enum(["everyone", "following", "none"]).optional(),
+  storyAudience: z.enum(["everyone", "followers", "close_friends"]).optional(),
+  sensitiveFilter: z.enum(["allow", "limit", "hide"]).optional(),
 });
+
+type PrivacySettingsInput = Partial<PrivacySettings>;
+
+/** Fill S3 fields that old wire payloads omit so the model stays total. */
+function normalizePrivacySettings(input: PrivacySettingsInput): PrivacySettings {
+  return {
+    messageAudience: input.messageAudience ?? DEFAULT_PRIVACY_SETTINGS.messageAudience,
+    postVisibility: input.postVisibility ?? DEFAULT_PRIVACY_SETTINGS.postVisibility,
+    tagAudience: input.tagAudience ?? DEFAULT_PRIVACY_SETTINGS.tagAudience,
+    isPrivate: input.isPrivate ?? DEFAULT_PRIVACY_SETTINGS.isPrivate,
+    mentionAudience: input.mentionAudience ?? DEFAULT_PRIVACY_SETTINGS.mentionAudience,
+    storyAudience: input.storyAudience ?? DEFAULT_PRIVACY_SETTINGS.storyAudience,
+    sensitiveFilter: input.sensitiveFilter ?? DEFAULT_PRIVACY_SETTINGS.sensitiveFilter,
+  };
+}
 
 export const userSchema = z.object({
   id: z.string().min(1),
@@ -50,7 +70,7 @@ export function parseUser(data: unknown): User | null {
       bio: result.data.bio ?? null,
       coverUrl: result.data.coverUrl ?? null,
       link: result.data.link ?? null,
-      privacySettings: result.data.privacySettings ?? { ...DEFAULT_PRIVACY_SETTINGS },
+      privacySettings: normalizePrivacySettings(result.data.privacySettings ?? {}),
     };
   }
   logger.warn("[entity] schema parse failed", {
@@ -63,7 +83,7 @@ export function parseUser(data: unknown): User | null {
 /** Parse `unknown` into `PrivacySettings | null` (no throw). */
 export function parsePrivacySettings(data: unknown): PrivacySettings | null {
   const result = privacySettingsSchema.safeParse(data);
-  if (result.success) return result.data;
+  if (result.success) return normalizePrivacySettings(result.data);
   logger.warn("[entity] schema parse failed", { entity: "user-privacy" });
   return null;
 }
@@ -72,6 +92,10 @@ export const updatePrivacyInputSchema = z.object({
   messageAudience: z.enum(["everyone", "following", "none"]).optional(),
   postVisibility: z.enum(["public", "followers"]).optional(),
   tagAudience: z.enum(["everyone", "following", "none"]).optional(),
+  isPrivate: z.boolean().optional(),
+  mentionAudience: z.enum(["everyone", "following", "none"]).optional(),
+  storyAudience: z.enum(["everyone", "followers", "close_friends"]).optional(),
+  sensitiveFilter: z.enum(["allow", "limit", "hide"]).optional(),
 });
 
 export type UpdatePrivacyInput = z.infer<typeof updatePrivacyInputSchema>;

@@ -24,7 +24,13 @@ import {
   markNotificationReadRemote,
 } from "./api";
 import { fetchNotifPrefs, updateNotifPrefsRemote } from "./api-prefs";
-import { getNotifPrefs, setNotifPrefs, updateNotifPref } from "./prefs-cache";
+import {
+  getNotifPrefs,
+  setNotifPrefs,
+  updateNotifPref,
+  updateQuietHours,
+} from "./prefs-cache";
+import type { QuietHours } from "./prefs";
 import {
   countUnread,
   hydrateNotification,
@@ -127,6 +133,17 @@ export function useUpdateNotifPref(opts: QueryFetchOptions = {}) {
   return useMutation({
     mutationFn: ({ key, enabled }: { key: Parameters<typeof updateNotifPref>[1]; enabled: boolean }) =>
       updateNotifPref(qc, key, enabled, {
+        updateRemote: (patch) => updateNotifPrefsRemote(patch, opts),
+      }),
+  });
+}
+
+/** Save the quiet-hours schedule (optimistic + rollback, no inbox invalidate). */
+export function useUpdateQuietHours(opts: QueryFetchOptions = {}) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (next: QuietHours) =>
+      updateQuietHours(qc, next, {
         updateRemote: (patch) => updateNotifPrefsRemote(patch, opts),
       }),
   });

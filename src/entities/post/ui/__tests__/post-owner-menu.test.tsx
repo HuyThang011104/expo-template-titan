@@ -16,7 +16,7 @@ import { createQueryClient } from "../../../../shared/query/query-client";
 import { queryKeys } from "../../../../shared/query/query-keys";
 import { ThemeProvider } from "../../../../shared/ui/theme/theme-provider";
 import { mockPost1, mockPost2 } from "../../__fixtures__";
-import { hydrateFeedItem } from "../../cache";
+import { hydratePost } from "../../cache";
 import { PostCard } from "../post-card";
 
 jest.mock("../../../../shared/storage/secure", () => ({
@@ -46,6 +46,8 @@ const authorU2 = {
 };
 
 function makeWrapper(qc: QueryClient) {
+  qc.setQueryData(queryKeys.user("u-1"), authorU1);
+  qc.setQueryData(queryKeys.user("u-2"), authorU2);
   return function Wrapper({ children }: { children: ReactNode }) {
     return (
       <ThemeProvider initialName="light">
@@ -68,7 +70,7 @@ describe("PostCard owner menu", () => {
   it("owner sees Sửa/Xóa and no options sheet", async () => {
     const qc = createQueryClient();
     seedViewer(qc, "u-1");
-    hydrateFeedItem(qc, { post: mockPost1, author: authorU1 });
+    hydratePost(qc, mockPost1);
 
     await render(<PostCard postId="p-1" onOwnerEditPress={() => {}} />, {
       wrapper: makeWrapper(qc),
@@ -87,7 +89,7 @@ describe("PostCard owner menu", () => {
   it("non-owner sees the options sheet and no owner menu", async () => {
     const qc = createQueryClient();
     seedViewer(qc, "u-1");
-    hydrateFeedItem(qc, { post: mockPost2, author: authorU2 });
+    hydratePost(qc, mockPost2);
 
     await render(<PostCard postId="p-2" onOwnerEditPress={() => {}} />, {
       wrapper: makeWrapper(qc),
@@ -99,7 +101,7 @@ describe("PostCard owner menu", () => {
 
   it("unknown viewer hides the owner menu (fail-closed)", async () => {
     const qc = createQueryClient();
-    hydrateFeedItem(qc, { post: mockPost1, author: authorU1 });
+    hydratePost(qc, mockPost1);
 
     await render(<PostCard postId="p-1" onOwnerEditPress={() => {}} />, {
       wrapper: makeWrapper(qc),
@@ -114,7 +116,7 @@ describe("PostCard owner menu", () => {
   it("delete confirm renders with cancel (no network until confirmed)", async () => {
     const qc = createQueryClient();
     seedViewer(qc, "u-1");
-    hydrateFeedItem(qc, { post: mockPost1, author: authorU1 });
+    hydratePost(qc, mockPost1);
 
     await render(<PostCard postId="p-1" onOwnerEditPress={() => {}} />, {
       wrapper: makeWrapper(qc),

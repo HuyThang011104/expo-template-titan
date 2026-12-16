@@ -1,0 +1,60 @@
+# Maestro E2E — storage settings (S6).
+#
+# 1. Cold boot with cleared state lands on sign-in when logged out
+# 2. Sign in (mock — `sign-in-button` sets the dev session)
+# 3. Profile tab → overflow menu → Settings hub → Storage & Data
+# 4. Usage shows mock MB; clearing the cache zeroes it; export renders the
+#    JSON summary (same `account-export-*` IDs as the old Account home)
+#
+# Run locally (app installed on emulator/simulator):
+#   maestro test e2e/flows/settings-data.yaml
+# On EAS: `.eas/workflows/e2e.yml` runs this flow on the e2e-test build
+# (mock backend via EXPO_PUBLIC_API_MOCK).
+#
+# Pref round-trips + rollback are covered by unit tests (`entities/storage`).
+
+appId: com.example.titan.dev
+---
+- launchApp:
+    clearState: true
+- tapOn:
+    id: "sign-in-button"
+- extendedWaitUntil:
+    visible:
+      id: "feed-list"
+    timeout: 30000
+- tapOn: "Profile"
+- extendedWaitUntil:
+    visible:
+      id: "profile-overflow-button"
+    timeout: 15000
+- tapOn:
+    id: "profile-overflow-button"
+- tapOn:
+    id: "profile-settings-button"
+- extendedWaitUntil:
+    visible:
+      id: "settings-screen"
+    timeout: 15000
+- tapOn:
+    id: "settings-row-storage"
+- extendedWaitUntil:
+    visible:
+      id: "storage-settings-screen"
+    timeout: 15000
+- assertVisible:
+    id: "storage-autoplay"
+- assertVisible:
+    id: "storage-usage-cache"
+- assertVisible: "128.4 MB"
+- tapOn:
+    id: "storage-clear-cache-button"
+- extendedWaitUntil:
+    visible: "0 B"
+    timeout: 15000
+- tapOn:
+    id: "account-export-button"
+- extendedWaitUntil:
+    visible:
+      id: "account-export-summary"
+    timeout: 15000

@@ -6,22 +6,40 @@
  * Does not export: raw schema, `__fixtures__`.
  */
 
-export type { FeedWireItem, Post, PostId, PostMedia, PostMediaKind } from "./model";
+export type {
+  Post,
+  PostAuthor,
+  PostId,
+  PostMedia,
+  PostMediaKind,
+  PostVisibilityScope,
+} from "./model";
+export type {
+  ImageDisplayUrl,
+  MediaStatus,
+  MediaVisibility,
+  VideoDisplayUrl,
+} from "./video";
 export {
+  createContentPostRemote,
   createPostRemote,
   deletePostRemote,
   fetchPost,
   fetchUserPostsRemote,
   likePostRemote,
   updatePostRemote,
+  type CreatePostIdOptions,
   type FetchOptions as PostFetchOptions,
   type UserPostsPage as UserPostsRemotePage,
 } from "./api";
-// Parses wire feed items + composer/edit input + rich text; raw zod schemas stay private.
+// Parses wire posts + composer/edit input + rich text; raw zod schemas stay private.
 export {
+  parseCreateContentPostRequest,
   parseCreatePostInput,
-  parseFeedWireItem,
+  parsePost,
+  parsePostAuthor,
   parseUpdatePostInput,
+  type CreateContentPostRequest,
   type CreatePostInput,
   type UpdatePostInput,
 } from "./schema";
@@ -30,9 +48,11 @@ export {
   addCreatedPost,
   deletePost,
   getPostData,
-  hydrateFeedItem,
+  hydratePost,
+  isVideoUrlExpired,
   likePost,
   patchPost,
+  refreshPostVideo,
   removePostEverywhere,
   setPost,
   updatePost,
@@ -50,7 +70,6 @@ export {
   useUpdatePost,
   useUserPosts,
   useViewerId,
-  type PostAuthor,
   type QueryFetchOptions as UsePostOptions,
   type UserPostsPage,
 } from "./queries";

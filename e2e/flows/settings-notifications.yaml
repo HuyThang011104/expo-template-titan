@@ -1,0 +1,64 @@
+# Maestro E2E — notifications settings (S4).
+#
+# 1. Cold boot with cleared state lands on sign-in when logged out
+# 2. Sign in (mock — `sign-in-button` sets the dev session)
+# 3. Profile tab → overflow menu → Settings hub → Notifications
+# 4. Toggle a new activity kind off → on (restored); quiet hours on reveals
+#    the preset schedule, selecting a slot keeps the screen stable, then
+#    quiet off (values are kept by design)
+#
+# Run locally (app installed on emulator/simulator):
+#   maestro test e2e/flows/settings-notifications.yaml
+# On EAS: `.eas/workflows/e2e.yml` runs this flow on the e2e-test build
+# (mock backend via EXPO_PUBLIC_API_MOCK).
+#
+# Toggle values + rollback are covered by unit tests; this flow asserts the
+# S4 rows exist and every tap lands without a crash.
+
+appId: com.example.titan.dev
+---
+- launchApp:
+    clearState: true
+- tapOn:
+    id: "sign-in-button"
+- extendedWaitUntil:
+    visible:
+      id: "feed-list"
+    timeout: 30000
+- tapOn: "Profile"
+- extendedWaitUntil:
+    visible:
+      id: "profile-overflow-button"
+    timeout: 15000
+- tapOn:
+    id: "profile-overflow-button"
+- tapOn:
+    id: "profile-settings-button"
+- extendedWaitUntil:
+    visible:
+      id: "settings-screen"
+    timeout: 15000
+- tapOn:
+    id: "settings-row-notifications"
+- extendedWaitUntil:
+    visible:
+      id: "notif-settings-screen"
+    timeout: 15000
+- assertVisible:
+    id: "notif-pref-follow-request"
+- assertVisible:
+    id: "notif-pref-quiet-hours"
+- tapOn:
+    id: "notif-pref-follow-request-switch"
+- tapOn:
+    id: "notif-pref-follow-request-switch"
+- tapOn:
+    id: "notif-pref-quiet-hours-switch"
+- extendedWaitUntil:
+    visible:
+      id: "notif-settings-quiet-schedule"
+    timeout: 15000
+- tapOn:
+    id: "notif-settings-quiet-schedule-option-early"
+- tapOn:
+    id: "notif-pref-quiet-hours-switch"

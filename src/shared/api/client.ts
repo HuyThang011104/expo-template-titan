@@ -21,6 +21,12 @@ export type RequestOptions = {
   /** Object becomes `JSON.stringify` output (+ `Content-Type`); strings pass through. */
   body?: unknown;
   timeoutMs?: number;
+  /**
+   * Caller-owned abort signal, composed with `timeoutMs`. Aborting it rejects
+   * with `ABORTED` (callers keep the draft); the internal timeout still maps
+   * to `TIMEOUT`.
+   */
+  signal?: AbortSignal;
   /** Defaults to `true` — attaches Bearer and refreshes once on 401. */
   auth?: boolean;
   /**
@@ -45,19 +51,90 @@ function joinUrl(path: string): string {
   return `${env.apiUrl}${suffix}`;
 }
 
+function parseJsonBody(text: string): unknown {
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return null;
+  }
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === "object"
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function numberOrNull(value: unknown): number | null {
+  if (typeof value === "number" && Number.isFinite(value) && value >= 0) {
+    return value;
+  }
+  if (typeof value === "string" && value.trim().length > 0) {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+  }
+  return null;
+}
+
+function extractServerCode(body: unknown): string | null {
+  const record = asRecord(body);
+  if (!record) return null;
+  if (typeof record.code === "string") return record.code;
+  const error = asRecord(record.error);
+  return error && typeof error.code === "string" ? error.code : null;
+}
+
+function extractRetryAfterSeconds(
+  body: unknown,
+  header: string | null,
+): number | null {
+  const record = asRecord(body);
+  if (record) {
+    const metadata = asRecord(record.metadata);
+    const fromMetadata = numberOrNull(metadata?.retryAfterSeconds);
+    if (fromMetadata !== null) return fromMetadata;
+    const error = asRecord(record.error);
+    const errorMetadata = asRecord(error?.metadata);
+    const fromError = numberOrNull(errorMetadata?.retryAfterSeconds);
+    if (fromError !== null) return fromError;
+    const direct = numberOrNull(record.retryAfterSeconds);
+    if (direct !== null) return direct;
+  }
+  if (header !== null) {
+    const seconds = numberOrNull(header);
+    if (seconds !== null) return seconds;
+    const date = Date.parse(header);
+    if (Number.isFinite(date)) {
+      return Math.max(0, Math.ceil((date - Date.now()) / 1000));
+    }
+  }
+  return null;
+}
+
 export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const {
     method = "GET",
     headers,
     body,
     timeoutMs = DEFAULT_TIMEOUT_MS,
+    signal: externalSignal,
     auth = true,
     fetchImpl = env.apiMock ? getMockFetch() : globalThis.fetch,
   } = options;
 
   const url = joinUrl(path);
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+  const onExternalAbort = (): void => controller.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) controller.abort();
+    else
+      externalSignal.addEventListener("abort", onExternalAbort, { once: true });
+  }
 
   try {
     const requestHeaders: Record<string, string> = { ...(headers ?? {}) };
@@ -88,6 +165,14 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
       response = await doFetch(url, init);
     } catch (error) {
       if (controller.signal.aborted) {
+        if (!timedOut) {
+          throw new ApiError({
+            status: null,
+            code: "ABORTED",
+            url: path,
+            message: `[api] Request aborted: ${method} ${path}`,
+          });
+        }
         throw new ApiError({
           status: null,
           code: "TIMEOUT",
@@ -108,12 +193,18 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
 
     if (!response.ok) {
       const code = response.status === 401 ? "UNAUTHORIZED" : "HTTP";
+      const errorBody = parseJsonBody(text);
       logger.warn("[api] request failed", { url: path, status: response.status, code });
       throw new ApiError({
         status: response.status,
         code,
         url: path,
         message: `[api] Request failed: ${method} ${path} -> ${response.status}`,
+        serverCode: extractServerCode(errorBody),
+        retryAfterSeconds: extractRetryAfterSeconds(
+          errorBody,
+          response.headers.get("Retry-After"),
+        ),
       });
     }
 
@@ -136,6 +227,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
     return parsed as T;
   } finally {
     clearTimeout(timer);
+    externalSignal?.removeEventListener("abort", onExternalAbort);
   }
 }
 

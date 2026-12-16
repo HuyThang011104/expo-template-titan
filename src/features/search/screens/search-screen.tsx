@@ -13,7 +13,12 @@ import { useEffect, useState } from "react";
 import { Platform, ScrollView, StyleSheet, View } from "react-native";
 
 import { useMe } from "@/entities/user";
-import { EmptyState, ErrorState, LoadingState, Screen } from "@/shared/ui";
+import {
+  EmptyState,
+  ErrorState,
+  LoadingState,
+  Screen,
+} from "@/shared/ui";
 
 import {
   logSearchHistorySelect,

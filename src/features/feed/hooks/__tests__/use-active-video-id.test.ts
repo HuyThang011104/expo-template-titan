@@ -39,4 +39,23 @@ describe("pickActiveVideoId", () => {
     ).toBeNull();
     expect(pickActiveVideoId([], kinds([]))).toBeNull();
   });
+
+  it("ignores multi-media video posts (grid has no player)", () => {
+    const active = pickActiveVideoId(
+      ["feed-multi", "feed-single"],
+      new Map([
+        ["feed-multi", { kind: "video", mediaCount: 2 }],
+        ["feed-single", { kind: "video", mediaCount: 1 }],
+      ]),
+    );
+    expect(active).toBe("feed-single");
+  });
+
+  it("skips cache-miss entries", () => {
+    const active = pickActiveVideoId(
+      ["feed-miss", "feed-single"],
+      new Map([["feed-single", { kind: "video", mediaCount: 1 }]]),
+    );
+    expect(active).toBe("feed-single");
+  });
 });

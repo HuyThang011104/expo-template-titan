@@ -5,6 +5,16 @@ allowBuilds:
   '@sentry/cli': true
   esbuild: true
   unrs-resolver: true
+# Hoist @sentry/cli to root node_modules. Sentry's Xcode shell phases
+# (sentry-xcode.sh, sentry-xcode-debug-files.sh) resolve it with
+# `node --print "require.resolve('@sentry/cli/package.json')"` from the
+# ios/ dir — under pnpm's isolated layout that probe fails with
+# MODULE_NOT_FOUND and fails the iOS build (even with
+# SENTRY_DISABLE_AUTO_UPLOAD, the debug-files script crashes before its
+# skip check). Hoisting makes the probe succeed; the eas.json
+# SENTRY_DISABLE_AUTO_UPLOAD=true flags still skip the actual uploads.
+publicHoistPattern:
+  - '@sentry/cli'
 # Pin pnpm virtual-store naming so every OS produces the same node_modules layout.
 # pnpm defaults virtualStoreDirMaxLength to 60 on Windows and 120 on
 # Linux/macOS. @expo/fingerprint hashes the resulting .pnpm/... paths, so a
@@ -20,6 +30,10 @@ minimumReleaseAgeExclude:
   - '@tanstack/query-async-storage-persister@5.103.2'
   - '@tanstack/query-persist-client-core@5.103.2'
   - '@tanstack/react-query-persist-client@5.103.2'
+patchedDependencies:
+  react-native-skia@3.7.4: patches/react-native-skia@3.7.4.patch
+overrides:
+  react-native-webgpu-dawn: 157.0.0
 
 # NOTE (D1): documentation/ is intentionally NOT a workspace package.
 # The Docusaurus site has its own deps (React 18) isolated from the Expo app

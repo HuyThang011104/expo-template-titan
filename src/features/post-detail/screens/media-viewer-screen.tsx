@@ -57,11 +57,11 @@ export function MediaViewerScreen() {
             This media is unavailable.
           </Text>
         ) : media.kind === "video" ? (
-          <MediaViewerVideo uri={media.url} />
+          <MediaViewerVideo uri={media.playbackUrl ?? ""} />
         ) : (
           <MediaViewerImage
             key={`${postId}-${mediaIndex}`}
-            uri={media.url}
+            uri={media.url ?? ""}
             onDismiss={handleDismiss}
             onDismissProgress={dismissProgress}
             testID={`media-viewer-image-${postId}-${mediaIndex}`}

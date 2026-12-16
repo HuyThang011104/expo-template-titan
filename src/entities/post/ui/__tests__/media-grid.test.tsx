@@ -21,7 +21,40 @@ jest.mock("expo-symbols", () => {
 });
 
 function image(url: string): PostMedia {
-  return { kind: "image", url };
+  return {
+    kind: "image",
+    mediaId: url,
+    displayUrl: {
+      kind: "image-public",
+      mediaId: url,
+      visibility: "PUBLIC",
+      basePath: url,
+      thumbnail: url,
+      original: url,
+    },
+    status: "READY",
+    visibility: "PUBLIC",
+    url,
+  };
+}
+
+function video(url: string): PostMedia {
+  return {
+    kind: "video",
+    mediaId: url,
+    displayUrl: {
+      kind: "video-public",
+      mediaId: url,
+      visibility: "PUBLIC",
+      playbackUrl: url,
+      thumbnailUrl: url,
+    },
+    status: "READY",
+    visibility: "PUBLIC",
+    playbackUrl: url,
+    thumbnailUrl: url,
+    expiresAt: null,
+  };
 }
 
 function renderGrid(
@@ -101,7 +134,7 @@ describe("MediaGrid", () => {
   it("renders a video as a dark tile with a play badge", async () => {
     await renderGrid([
       image("https://example.com/a.jpg"),
-      { kind: "video", url: "https://example.com/clip.mp4" },
+      video("https://example.com/clip.mp4"),
     ]);
 
     expect(screen.getByTestId("grid-1-video")).toBeTruthy();
@@ -114,9 +147,19 @@ describe("MediaGrid", () => {
   });
 
   it("renders a lone video too, so the grid stays safe when reused", async () => {
-    await renderGrid([{ kind: "video", url: "https://example.com/clip.mp4" }]);
+    await renderGrid([video("https://example.com/clip.mp4")]);
 
     expect(screen.getByTestId("grid-0-video")).toBeTruthy();
+  });
+
+  it("shows video thumbnails when available (VF4)", async () => {
+    await renderGrid([
+      image("https://example.com/a.jpg"),
+      video("https://example.com/clip.mp4"),
+    ]);
+
+    const images = screen.getAllByTestId("media-image");
+    expect(images.length).toBeGreaterThanOrEqual(2);
   });
 
   it("calls back with the pressed index", async () => {

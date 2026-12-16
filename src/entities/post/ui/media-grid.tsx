@@ -14,7 +14,7 @@ import { Image } from "expo-image";
 import type { StyleProp, ViewStyle } from "react-native";
 import { Pressable, StyleSheet, View } from "react-native";
 
-import { Icon, useTheme } from "@/shared/ui";
+import { Icon, Text, useTheme } from "@/shared/ui";
 
 import type { PostMedia } from "../model";
 
@@ -68,8 +68,8 @@ export function MediaGrid({
     return (
       <View testID={testID} style={[styles.row, { gap }]}>
         {media.map((item, index) => (
-          <MediaTile
-            key={`${item.url}-${index}`}
+           <MediaTile
+            key={`${item.mediaId}-${index}`}
             item={item}
             index={index}
             count={media.length}
@@ -98,7 +98,7 @@ export function MediaGrid({
             const index = offset + 1;
             return (
               <MediaTile
-                key={`${item.url}-${index}`}
+                key={`${item.mediaId}-${index}`}
                 item={item}
                 index={index}
                 count={3}
@@ -170,20 +170,51 @@ function MediaTile({ item, index, count, onPress, style, testID }: MediaTileProp
   const label = video ? `Video ${index + 1} of ${count}` : `Media ${index + 1} of ${count}`;
   const videoTestID = testID ? `${testID}-video` : undefined;
 
+  const imageUrl = item.kind === "image" ? item.url : null;
+  const videoThumbnail = item.kind === "video" ? item.thumbnailUrl : null;
+  const videoProcessing =
+    item.kind === "video" &&
+    (item.status === "PENDING" || item.status === "PROCESSING");
+
   const content = video ? (
     <View testID={videoTestID} style={[styles.videoTile, { backgroundColor: theme.color.overlay }]}>
-      <View style={[styles.playBadge, { backgroundColor: theme.color.primary }]}>
-        <Icon name="play" size="md" color="onPrimary" decorative />
-      </View>
+      {videoThumbnail ? (
+        <Image
+          source={{ uri: videoThumbnail }}
+          style={styles.image}
+          contentFit="cover"
+          cachePolicy="memory-disk"
+          transition={200}
+        />
+      ) : null}
+      {videoThumbnail ? (
+        <View
+          style={[styles.thumbScrim, { backgroundColor: theme.color.overlay }]}
+          pointerEvents="none"
+        />
+      ) : null}
+      {videoProcessing ? (
+        <View style={[styles.processingBadge, { backgroundColor: theme.color.overlay }]}>
+          <Text variant="caption" color="textSecondary">
+            Processing
+          </Text>
+        </View>
+      ) : (
+        <View style={[styles.playBadge, { backgroundColor: theme.color.primary }]}>
+          <Icon name="play" size="md" color="onPrimary" decorative />
+        </View>
+      )}
     </View>
-  ) : (
+  ) : imageUrl ? (
     <Image
-      source={{ uri: item.url }}
+      source={{ uri: imageUrl }}
       style={styles.image}
       contentFit="cover"
       cachePolicy="memory-disk"
       transition={200}
     />
+  ) : (
+    <View style={[styles.videoTile, { backgroundColor: theme.color.overlay }]} />
   );
 
   if (!onPress) {
@@ -249,6 +280,15 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
+    overflow: "hidden",
+  },
+  thumbScrim: {
+    ...StyleSheet.absoluteFill,
+  },
+  processingBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 12,
   },
   playBadge: {
     width: 36,

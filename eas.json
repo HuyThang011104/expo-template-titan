@@ -9,8 +9,27 @@
     "development": {
       "developmentClient": true,
       "distribution": "internal",
+      // Dawn/Skia/WebGPU native graph OOMs the default medium worker
+      // (4 vCPU/16GB) even single-ABI + capped parallelism. Requires a
+      // Production/Enterprise/On-Demand plan (free plan rejects large).
+      "resourceClass": "large",
       "environment": "development",
-      "env": { "APP_VARIANT": "development" },
+      // Dev-only: build arm64-v8a only (real devices). Cuts ~3/4 of the
+      // NDK/CMake workload (Dawn/Skia/video-bridge x4 ABIs) so the default
+      // EAS worker does not OOM. Gradle maps ORG_GRADLE_PROJECT_* env vars
+      // to project properties, overriding reactNativeArchitectures in
+      // gradle.properties. preview/production keep all ABIs.
+      "env": {
+        "APP_VARIANT": "development",
+        "ORG_GRADLE_PROJECT_reactNativeArchitectures": "arm64-v8a",
+        // Sentry's Xcode "Bundle React Native code and images" phase cannot
+        // resolve @sentry/cli under pnpm's isolated node_modules and fails
+        // the build when no SENTRY_AUTH_TOKEN is set. Dev simulator builds
+        // load JS from Metro — no sourcemap upload needed. Re-enable (with
+        // org/project/token secrets) only on profiles you want symbolicated
+        // in Sentry (preview/production).
+        "SENTRY_DISABLE_AUTO_UPLOAD": "true"
+      },
       "ios": { "simulator": true }
     },
     "development-device": {
@@ -21,7 +40,8 @@
       "withoutCredentials": true,
       "ios": { "simulator": true },
       "android": { "buildType": "apk" },
-      "env": { "EXPO_PUBLIC_API_MOCK": "true" }
+      // Same Sentry reason as `development`: simulator build, no upload needed.
+      "env": { "EXPO_PUBLIC_API_MOCK": "true", "SENTRY_DISABLE_AUTO_UPLOAD": "true" }
     },
     "preview": {
       "distribution": "internal",

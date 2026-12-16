@@ -1,17 +1,23 @@
-# Maestro E2E — F7a video in feed.
+# Maestro E2E — F7a video in feed (P3 backend playback, P5 gates).
 #
 # 1. Cold boot with cleared state lands on sign-in when logged out
 # 2. Sign in (mock — `sign-in-button` sets the dev session)
 # 3. Feed shows; scroll to the first deterministic video item (`feed-p-5`)
 # 4. Toggle play/pause + mute from their dedicated buttons
 #    (separate affordances — tapping the card opens detail instead)
+# 5. RESTRICTED video (`feed-p-14`) plays its signed HLS URL
+# 6. FAILED video (`feed-p-31`) shows the compact error, never a spinner
+#
+# Backend video is always HLS (`contentType="hls"`, no caching); PROCESSING
+# videos of other viewers hide the frame and keep body/like. Kill/resume and
+# staging verification live in `video-upload.yaml`.
 #
 # Run locally (app installed on emulator/simulator):
 #   maestro test e2e/flows/video-feed.yaml
 #
 # Requires a build serving `GET /feed/home` (mock or staging).
-# `feed-p-5` is the first video of the deterministic mock feed
-# (BigBuckBunny mp4); point at staging's first video when on staging.
+# `feed-p-5` is the first PUBLIC READY video of the deterministic mock feed;
+# point at staging's first video when on staging.
 
 appId: com.example.titan.dev
 ---
@@ -33,3 +39,16 @@ appId: com.example.titan.dev
     id: "video-toggle-feed-p-5"
 - tapOn:
     id: "video-mute-feed-p-5"
+- scrollUntilVisible:
+    element:
+      id: "post-video-feed-p-14"
+    timeout: 30000
+- assertVisible:
+    id: "post-video-feed-p-14"
+- tapOn:
+    id: "video-toggle-feed-p-14"
+- scrollUntilVisible:
+    element:
+      id: "post-video-feed-p-31"
+    timeout: 30000
+- assertVisible: "Video failed to process"

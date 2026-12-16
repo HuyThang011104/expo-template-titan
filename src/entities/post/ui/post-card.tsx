@@ -70,6 +70,10 @@ export type PostCardProps = {
    * `isActive`; detail screens leave it `true` for single-video autoplay.
    */
   isVideoActive?: boolean;
+  /** VF2: viewable neighbour preloads poster+player; far items stay poster-only. */
+  isVideoNearViewport?: boolean;
+  /** Owner-only video re-upload entry point (feature-owned navigation). */
+  onVideoReuploadPress?: () => void;
   /** `flat` (default) is the feed row; `card` keeps the framed variant. */
   surface?: "flat" | "card";
 };
@@ -119,11 +123,13 @@ export function PostCard({
   onMediaPress,
   onRepostPress,
   onHidePress,
+  onVideoReuploadPress,
   onOwnerEditPress,
   saveAffordance,
   onMentionPress,
   onHashtagPress,
   isVideoActive,
+  isVideoNearViewport,
   surface = "flat",
 }: PostCardProps) {
   const theme = useTheme();
@@ -151,7 +157,16 @@ export function PostCard({
 
   const isOwner = !!viewerId && viewerId === post.authorId;
   const [firstMedia] = post.media;
-  const singleVideo = post.media.length === 1 && firstMedia?.kind === "video";
+  const singleVideo =
+    post.media.length === 1 && firstMedia?.kind === "video" ? firstMedia : null;
+  // Others never see an unavailable frame: hide pending/processing or
+  // null-display videos and keep body/like; owners keep the status surface.
+  const hideSingleVideo =
+    singleVideo !== null &&
+    !isOwner &&
+    (singleVideo.status === "PENDING" ||
+      singleVideo.status === "PROCESSING" ||
+      (singleVideo.displayUrl === null && singleVideo.status !== "FAILED"));
   const isFlat = surface === "flat";
   const sectionStyle = isFlat ? styles.sectionInset : undefined;
 
@@ -195,16 +210,19 @@ export function PostCard({
           />
         </View>
       ) : null}
-      {singleVideo && firstMedia ? (
+      {singleVideo && !hideSingleVideo ? (
         <View style={isFlat ? styles.mediaBleed : undefined}>
           <PostVideo
             postId={postId}
-            mediaUrl={firstMedia.url}
+            media={singleVideo}
             isActive={isVideoActive ?? true}
+            isNearViewport={isVideoNearViewport ?? isVideoActive ?? true}
             rounded={!isFlat}
+            isOwnUpload={isOwner}
+            onReuploadPress={onVideoReuploadPress}
           />
         </View>
-      ) : post.media.length > 0 ? (
+      ) : post.media.length > 0 && !(singleVideo && hideSingleVideo) ? (
         <MediaGrid
           media={post.media}
           variant={isFlat ? "feed" : "card"}

@@ -1,4 +1,7 @@
 {
   "preset": "jest-expo",
-  "resolver": "react-native-worklets/jest/resolver.js"
+  "resolver": "react-native-worklets/jest/resolver.js",
+  "moduleNameMapper": {
+    "async-require/messageSocket(\\.native)?$": "<rootDir>/jest.message-socket-stub.js"
+  }
 }

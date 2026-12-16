@@ -1,0 +1,55 @@
+# Maestro E2E — video composer entry (E6: Capture / Editor-hub / Publish).
+#
+# 1. Sign in (mock) and open the Create menu
+# 2. Choose Video — only enabled when the native engine is available
+# 3. Clear the camera permission prompt when it appears
+# 4. The capture stage is visible (scrim + permission card) and dismissible
+#
+# The OS library picker and recording itself are not scripted here: Maestro
+# cannot drive the native picker, and the recorder needs a real camera. The
+# full Capture → Editor-hub → Publish path (trim panel, cover sheet, export,
+# busy-leave confirm) runs on the device matrix (spec §18.4/§18.5) and through
+# the mock-API unit/component suites.
+#
+# Run locally: maestro test e2e/flows/video-composer.yaml
+
+appId: com.example.titan.dev
+---
+- launchApp:
+    clearState: true
+- tapOn:
+    id: "sign-in-button"
+- extendedWaitUntil:
+    visible:
+      id: "feed-list"
+    timeout: 30000
+- tapOn: "Create"
+- extendedWaitUntil:
+    visible:
+      id: "create-menu-screen"
+    timeout: 15000
+- assertVisible:
+    id: "create-menu-video"
+- tapOn:
+    id: "create-menu-video"
+# Camera/microphone prompts vary by OS and locale.
+- runFlow:
+    when:
+      visible: "Allow"
+    commands:
+      - tapOn: "Allow"
+- runFlow:
+    when:
+      visible: "While using the app"
+    commands:
+      - tapOn: "While using the app"
+- extendedWaitUntil:
+    visible:
+      id: "video-capture-view"
+    timeout: 30000
+- tapOn:
+    id: "video-capture-close"
+- extendedWaitUntil:
+    visible:
+      id: "feed-list"
+    timeout: 15000

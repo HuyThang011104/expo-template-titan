@@ -1,0 +1,90 @@
+# Maestro E2E — settings hub + Appearance (S1/S5).
+#
+# 1. Cold boot with cleared state lands on sign-in when logged out
+# 2. Sign in (mock — `sign-in-button` sets the dev session)
+# 3. Profile tab → overflow menu → Settings hub
+# 4. Hub shows every group row (notifications/privacy/appearance/account/
+#    storage/support) + footer version; search filters across groups
+# 5. Appearance: theme dark → back to system, bold on → off (restored so
+#    later flows start from defaults)
+#
+# Run locally (app installed on emulator/simulator):
+#   maestro test e2e/flows/settings.yaml
+# On EAS: `.eas/workflows/e2e.yml` runs this flow on the e2e-test build
+# (mock backend via EXPO_PUBLIC_API_MOCK).
+#
+# Option selected-states (radio checkmarks, switch values) are covered by
+# unit tests; this flow asserts navigation + key rows + no-crash restores.
+
+appId: com.example.titan.dev
+---
+- launchApp:
+    clearState: true
+- tapOn:
+    id: "sign-in-button"
+- extendedWaitUntil:
+    visible:
+      id: "feed-list"
+    timeout: 30000
+- tapOn: "Profile"
+- extendedWaitUntil:
+    visible:
+      id: "profile-overflow-button"
+    timeout: 15000
+- tapOn:
+    id: "profile-overflow-button"
+- tapOn:
+    id: "profile-settings-button"
+- extendedWaitUntil:
+    visible:
+      id: "settings-screen"
+    timeout: 15000
+- assertVisible:
+    id: "settings-row-notifications"
+- assertVisible:
+    id: "settings-row-privacy"
+- assertVisible:
+    id: "settings-row-appearance"
+- assertVisible:
+    id: "settings-row-account"
+- assertVisible:
+    id: "settings-row-storage"
+- assertVisible:
+    id: "settings-row-support"
+- assertVisible:
+    id: "settings-footer-version"
+# Search filters across groups, clear restores the hub.
+- tapOn:
+    id: "settings-search-input"
+- inputText: "storage"
+- assertVisible:
+    id: "settings-row-storage"
+- assertNotVisible:
+    id: "settings-row-account"
+- tapOn:
+    id: "settings-search-clear"
+- assertVisible:
+    id: "settings-row-account"
+# Appearance: every section renders; changes are restored.
+- tapOn:
+    id: "settings-row-appearance"
+- extendedWaitUntil:
+    visible:
+      id: "appearance-settings-screen"
+    timeout: 15000
+- assertVisible:
+    id: "appearance-theme"
+- assertVisible:
+    id: "appearance-language"
+- assertVisible:
+    id: "appearance-font-size"
+- assertVisible:
+    id: "appearance-bold-text"
+- tapOn:
+    id: "appearance-theme-option-dark"
+- tapOn:
+    id: "appearance-theme-option-system"
+- tapOn:
+    id: "appearance-bold-text-switch"
+- tapOn:
+    id: "appearance-bold-text-switch"

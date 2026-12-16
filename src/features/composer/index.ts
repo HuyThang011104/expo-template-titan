@@ -19,6 +19,10 @@ export {
   type ComposerMediaStripProps,
 } from "./components/composer-media-strip";
 export {
+  CreateMenuSheet,
+  type CreateMenuSheetProps,
+} from "./components/create-menu-sheet";
+export {
   COMPOSER_OUTBOX_KIND,
   buildComposerOutboxPayload,
   useComposerCreatePost,

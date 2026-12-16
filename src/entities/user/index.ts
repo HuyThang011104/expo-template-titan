@@ -6,17 +6,43 @@
  */
 
 export type {
+  MentionAudience,
   MessageAudience,
   PostVisibility,
   PrivacySettings,
+  SensitiveContentFilter,
+  SocialLink,
+  SocialPlatform,
+  StoryAudience,
   TagAudience,
   User,
   UserAuthorSnapshot,
   UserId,
 } from "./model";
-export { DEFAULT_PRIVACY_SETTINGS } from "./model";
+export { DEFAULT_PRIVACY_SETTINGS, SOCIAL_PLATFORMS } from "./model";
 // Parses wire users; raw zod schema stays private (mirrors entities/post).
 export { parsePrivacySettings, parseUpdatePrivacyInput, parseUpdateProfileInput, parseUser } from "./schema";
+export {
+  normalizeSocialUrl,
+  parseSocialLinkDrafts,
+  parseSocialLinks,
+  serializeSocialLinks,
+  toSocialLinkDrafts,
+  type SocialLinkDrafts,
+  type SocialLinkWire,
+} from "./schema-social-links";
+export {
+  fetchMySocialLinks,
+  fetchUserSocialLinks,
+  replaceMySocialLinksRemote,
+  type SocialLinksFetchOptions,
+} from "./api-social-links";
+export {
+  useMySocialLinks,
+  useReplaceSocialLinks,
+  useUserSocialLinks,
+  type ReplaceSocialLinksInput,
+} from "./queries-social-links";
 export {
   fetchMe,
   fetchUser,

@@ -92,7 +92,7 @@ function NotificationThumbnail({
         </View>
       ) : (
         <Image
-          source={{ uri: media.url }}
+          source={{ uri: media.url ?? undefined }}
           style={styles.thumbFill}
           contentFit="cover"
           cachePolicy="memory-disk"

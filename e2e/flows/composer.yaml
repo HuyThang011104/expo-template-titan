@@ -2,7 +2,7 @@
 #
 # 1. Cold boot with cleared state lands on sign-in when logged out
 # 2. Sign in (mock — `sign-in-button` sets the dev session)
-# 3. Open the composer via the Create tab (`tabPress` pushes `/composer`)
+# 3. Open Create menu via the Create tab (VC1.2), then choose Photo or text
 # 4. Media step is first: skip it with `composer-text-only-button`
 # 5. Details step: type into `composer-input` and tap `composer-post-button`
 # 6. Full-screen modal dismisses back to Home; the new body is visible in `feed-list`
@@ -37,6 +37,12 @@ appId: com.example.titan.dev
       id: "feed-list"
     timeout: 30000
 - tapOn: "Create"
+- extendedWaitUntil:
+    visible:
+      id: "create-menu-screen"
+    timeout: 15000
+- tapOn:
+    id: "create-menu-post"
 - extendedWaitUntil:
     visible:
       id: "composer-step-media"

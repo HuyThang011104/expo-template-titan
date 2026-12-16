@@ -3,7 +3,7 @@
  *
  * - Only file allowed to `setQueryData(queryKeys.post…)` or patch the
  *   home-feed id list. Features call these helpers, never `setQueryData` directly.
- * - `hydrateFeedItem` writes both post and author canonical entries.
+ * - `hydratePost` writes one backend `PostResponseDto` as the canonical post.
  * - `likePost` is read → optimistic flip → server wins → rollback.
  * - `addCreatedPost` writes the canonical entry + prepends page 0 (no full invalidate).
  */
@@ -13,9 +13,10 @@ import type { InfiniteData, QueryClient } from "@tanstack/react-query";
 import { logger } from "@/shared/observability/logger";
 import { queryKeys } from "@/shared/query";
 
-import { deletePostRemote, likePostRemote, updatePostRemote } from "./api";
-import type { FeedWireItem, Post } from "./model";
+import { deletePostRemote, fetchPost, likePostRemote, updatePostRemote } from "./api";
+import type { Post } from "./model";
 import { parseUpdatePostInput } from "./schema";
+import { isVideoPlaybackExpired } from "./video";
 
 /** Overwrite the canonical post. */
 export function setPost(qc: QueryClient, post: Post): void {
@@ -25,6 +26,36 @@ export function setPost(qc: QueryClient, post: Post): void {
 /** Read the canonical post (no fetch). */
 export function getPostData(qc: QueryClient, id: string): Post | undefined {
   return qc.getQueryData<Post>(queryKeys.post(id));
+}
+
+/**
+ * Signed RESTRICTED playback expires (`expiresAt`); PUBLIC playback and
+ * non-video posts never expire. `skewMs` refreshes slightly early so playback
+ * does not die mid-watch.
+ */
+export function isVideoUrlExpired(post: Post, skewMs = 5 * 60_000): boolean {
+  const [firstMedia] = post.media;
+  return isVideoPlaybackExpired(firstMedia ?? null, Date.now(), skewMs);
+}
+
+export type RefreshPostVideoOptions = {
+  fetchImpl?: typeof fetch;
+};
+
+/**
+ * Refresh an expired signed video URL: invalidate the canonical post, fetch
+ * the post again, and overwrite the canonical entry. No token is ever
+ * extended locally — the backend issues the fresh signed URL.
+ */
+export async function refreshPostVideo(
+  qc: QueryClient,
+  postId: string,
+  opts: RefreshPostVideoOptions = {},
+): Promise<Post | null> {
+  await qc.invalidateQueries({ queryKey: queryKeys.post(postId) });
+  const post = await fetchPost(postId, opts.fetchImpl ? { fetchImpl: opts.fetchImpl } : {});
+  if (post) setPost(qc, post);
+  return post;
 }
 
 /**
@@ -39,31 +70,13 @@ export function patchPost(qc: QueryClient, id: string, patch: Partial<Post>): Po
 }
 
 /**
- * Hydrate one `{ post, author }` wire item; returns `{ postId }`.
- * Author snapshots merge into the canonical user so G2.1 extended fields
- * (bio/cover/link) survive feed hydration — no "chỗ cũ chỗ mới".
- * (Local merge: entity-to-entity imports are banned.)
+ * Hydrate one backend feed/detail post; returns `{ postId }`.
+ * Feed items are `PostResponseDto` with no author: the card fetches the
+ * author separately via `usePostAuthor`.
  */
-export function hydrateFeedItem(qc: QueryClient, item: FeedWireItem): { postId: string } {
-  setPost(qc, item.post);
-  const prev = qc.getQueryData<Record<string, unknown>>(queryKeys.user(item.author.id));
-  if (prev && typeof prev === "object" && ("bio" in prev || "coverUrl" in prev || "link" in prev)) {
-    qc.setQueryData(queryKeys.user(item.author.id), { ...prev, ...item.author });
-  } else {
-    qc.setQueryData(queryKeys.user(item.author.id), {
-      ...item.author,
-      bio: null,
-      coverUrl: null,
-      link: null,
-      // Duplicated defaults (entity-to-entity imports are banned).
-      privacySettings: {
-        messageAudience: "everyone",
-        postVisibility: "public",
-        tagAudience: "everyone",
-      },
-    });
-  }
-  return { postId: item.post.id };
+export function hydratePost(qc: QueryClient, post: Post): { postId: string } {
+  setPost(qc, post);
+  return { postId: post.id };
 }
 
 export type LikeRemoteFn = typeof likePostRemote;

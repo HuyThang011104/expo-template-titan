@@ -12,6 +12,8 @@ export type MockRequest = {
   path: string;
   /** Raw body string from `client.ts`, or `null` when absent/non-string. */
   bodyText: string | null;
+  /** Request headers, lower-cased keys (Idempotency-Key tests). */
+  headers: Record<string, string>;
 };
 
 export type MockRoute = {
@@ -44,6 +46,10 @@ const mockUsers = [
       messageAudience: "everyone",
       postVisibility: "public",
       tagAudience: "everyone",
+      isPrivate: false,
+      mentionAudience: "everyone",
+      storyAudience: "everyone",
+      sensitiveFilter: "allow",
     },
   },
   {
@@ -58,9 +64,66 @@ const mockUsers = [
       messageAudience: "everyone",
       postVisibility: "public",
       tagAudience: "everyone",
+      isPrivate: false,
+      mentionAudience: "everyone",
+      storyAudience: "everyone",
+      sensitiveFilter: "allow",
     },
   },
 ];
+
+type MockSocialLinkWire = {
+  platform: "facebook" | "instagram" | "github" | "linkedin" | "website" | "other";
+  label: string | null;
+  url: string;
+  displayOrder: number;
+};
+
+const mockSocialLinksByUser: Record<string, MockSocialLinkWire[]> = {
+  "u-1": [
+    {
+      platform: "facebook",
+      label: null,
+      url: "https://facebook.com/ava.stone",
+      displayOrder: 0,
+    },
+    {
+      platform: "other",
+      label: "TikTok",
+      url: "https://tiktok.com/@ava.stone",
+      displayOrder: 1,
+    },
+    {
+      platform: "github",
+      label: null,
+      url: "https://github.com/ava-stone",
+      displayOrder: 2,
+    },
+    {
+      platform: "website",
+      label: null,
+      url: "https://titan.example/ava",
+      displayOrder: 3,
+    },
+  ],
+  "u-2": [
+    {
+      platform: "website",
+      label: null,
+      url: "https://liam.example",
+      displayOrder: 0,
+    },
+  ],
+};
+
+/** Optional video metadata mirrored from the client Post model (VC1.7). */
+type MockPostVideo = {
+  durationMs: number;
+  width: number;
+  height: number;
+  thumbnailUrl: string;
+  hasAudio: boolean;
+};
 
 /** Mirrors the post fixtures (kept in sync by hand; boundary forbids importing). */
 const mockPosts = [
@@ -221,6 +284,7 @@ type SavedWirePost = {
   authorId: string;
   body: string;
   media: { kind: "image" | "video"; url: string }[];
+  video?: MockPostVideo | null;
   likeCount: number;
   likedByMe: boolean;
   createdAt: string;
@@ -231,6 +295,7 @@ function toSavedWirePost(post: {
   authorId: string;
   body: string;
   media: { kind: string; url: string }[];
+  video?: MockPostVideo | null;
   likeCount: number;
   likedByMe: boolean;
   createdAt: string;
@@ -250,7 +315,8 @@ function savedWireItems(): { post: SavedWirePost; author: FeedMockAuthor }[] {
   for (const id of ids) {
     const post =
       mockPosts.find((candidate) => candidate.id === id) ??
-      feedPosts.find((candidate) => candidate.id === id);
+      feedPosts.find((candidate) => candidate.id === id) ??
+      findReelSyntheticPost(id);
     if (!post || isPostGone(id)) continue;
     const wire = toSavedWirePost(post);
     if (!wire) continue;
@@ -277,7 +343,9 @@ function savedPageResponse(cursor: string | null): Response {
 
 function mockSavePostResponse(id: string): Response {
   const known =
-    mockPosts.some((post) => post.id === id) || feedPosts.some((post) => post.id === id);
+    mockPosts.some((post) => post.id === id) ||
+    feedPosts.some((post) => post.id === id) ||
+    reelSyntheticPosts.some((post) => post.id === id);
   if (!known || isPostGone(id)) return notFound("POST", `/saved/${id}`);
   savedPostIds.add(id);
   return jsonResponse({ ok: true }, 200);
@@ -285,7 +353,9 @@ function mockSavePostResponse(id: string): Response {
 
 function mockUnsavePostResponse(id: string): Response {
   const known =
-    mockPosts.some((post) => post.id === id) || feedPosts.some((post) => post.id === id);
+    mockPosts.some((post) => post.id === id) ||
+    feedPosts.some((post) => post.id === id) ||
+    reelSyntheticPosts.some((post) => post.id === id);
   if (!known) return notFound("DELETE", `/saved/${id}`);
   savedPostIds.delete(id);
   return jsonResponse({ ok: true }, 200);
@@ -392,6 +462,7 @@ type FeedMockPost = {
   authorId: string;
   body: string;
   media: { kind: "image" | "video"; url: string }[];
+  video?: MockPostVideo | null;
   likeCount: number;
   likedByMe: boolean;
   createdAt: string;
@@ -760,6 +831,95 @@ function findMockUser(id: string): FeedMockAuthor | undefined {
   return allMockUsers().find((candidate) => candidate.id === id);
 }
 
+function apiEnvelope<T>(path: string, data: T, statusCode = 200) {
+  return {
+    success: true,
+    statusCode,
+    path,
+    timestamp: new Date().toISOString(),
+    data,
+  };
+}
+
+function mockProfileResponse(userId: string, path: string): Response {
+  const user = findMockUser(userId);
+  if (!user) return notFound("GET", path);
+  return jsonResponse(
+    apiEnvelope(path, {
+      userId: user.id,
+      displayName: user.displayName,
+      socialLinks: mockSocialLinksByUser[user.id] ?? [],
+    }),
+    200,
+  );
+}
+
+function mockReplaceSocialLinksResponse(bodyText: string | null): Response {
+  const me = mockUsers[0];
+  if (!me) return notFound("PUT", "/api/me/profile/social-links");
+  let rawLinks: unknown;
+  try {
+    const parsed: unknown = bodyText ? (JSON.parse(bodyText) as unknown) : null;
+    if (parsed === null || typeof parsed !== "object" || !("links" in parsed)) {
+      return jsonResponse({ message: "[mock] Invalid JSON" }, 400);
+    }
+    rawLinks = (parsed as { links: unknown }).links;
+  } catch {
+    return jsonResponse({ message: "[mock] Invalid JSON" }, 400);
+  }
+  if (!Array.isArray(rawLinks) || rawLinks.length > 20) {
+    return jsonResponse({ message: "[mock] Invalid social links" }, 400);
+  }
+
+  const platforms = new Set([
+    "facebook",
+    "instagram",
+    "github",
+    "linkedin",
+    "website",
+    "other",
+  ]);
+  const next: MockSocialLinkWire[] = [];
+  for (const entry of rawLinks) {
+    if (entry === null || typeof entry !== "object") {
+      return jsonResponse({ message: "[mock] Invalid social link" }, 400);
+    }
+    const candidate = entry as Record<string, unknown>;
+    const platform = candidate["platform"];
+    const label = candidate["label"];
+    const url = candidate["url"];
+    const displayOrder = candidate["displayOrder"];
+    if (typeof platform !== "string" || !platforms.has(platform)) {
+      return jsonResponse({ message: "[mock] Invalid platform" }, 400);
+    }
+    if (label !== undefined && label !== null && typeof label !== "string") {
+      return jsonResponse({ message: "[mock] Invalid label" }, 400);
+    }
+    if (typeof url !== "string" || url.trim().length === 0) {
+      return jsonResponse({ message: "[mock] Invalid URL" }, 400);
+    }
+    if (displayOrder !== undefined && typeof displayOrder !== "number") {
+      return jsonResponse({ message: "[mock] Invalid displayOrder" }, 400);
+    }
+    next.push({
+      platform: platform as MockSocialLinkWire["platform"],
+      label: typeof label === "string" ? label : null,
+      url: url.trim(),
+      displayOrder: typeof displayOrder === "number" ? displayOrder : next.length,
+    });
+  }
+
+  mockSocialLinksByUser[me.id] = next;
+  return jsonResponse(
+    apiEnvelope("/api/me/profile/social-links", {
+      profileId: me.id,
+      changed: true,
+      linkCount: next.length,
+    }),
+    200,
+  );
+}
+
 /**
  * Follow mock (G1.1): pair-aware relationships for the single mock viewer
  * (`u-1`, same identity as `GET /users/me`). `followPairs` holds
@@ -838,12 +998,20 @@ type PrivacyMock = {
   messageAudience: "everyone" | "following" | "none";
   postVisibility: "public" | "followers";
   tagAudience: "everyone" | "following" | "none";
+  isPrivate: boolean;
+  mentionAudience: "everyone" | "following" | "none";
+  storyAudience: "everyone" | "followers" | "close_friends";
+  sensitiveFilter: "allow" | "limit" | "hide";
 };
 
 const DEFAULT_PRIVACY_MOCK: PrivacyMock = {
   messageAudience: "everyone",
   postVisibility: "public",
   tagAudience: "everyone",
+  isPrivate: false,
+  mentionAudience: "everyone",
+  storyAudience: "everyone",
+  sensitiveFilter: "allow",
 };
 
 const privacyOverrides = new Map<string, PrivacyMock>();
@@ -865,13 +1033,34 @@ function privacyOf(userId: string): PrivacyMock {
       candidate["tagAudience"] === "following" || candidate["tagAudience"] === "none"
         ? candidate["tagAudience"]
         : "everyone";
-    return { messageAudience, postVisibility, tagAudience } as PrivacyMock;
+    const mentionAudience =
+      candidate["mentionAudience"] === "following" || candidate["mentionAudience"] === "none"
+        ? candidate["mentionAudience"]
+        : "everyone";
+    const storyAudience =
+      candidate["storyAudience"] === "followers" || candidate["storyAudience"] === "close_friends"
+        ? candidate["storyAudience"]
+        : "everyone";
+    const sensitiveFilter =
+      candidate["sensitiveFilter"] === "limit" || candidate["sensitiveFilter"] === "hide"
+        ? candidate["sensitiveFilter"]
+        : "allow";
+    return {
+      messageAudience,
+      postVisibility,
+      tagAudience,
+      isPrivate: candidate["isPrivate"] === true,
+      mentionAudience,
+      storyAudience,
+      sensitiveFilter,
+    } as PrivacyMock;
   }
   return { ...DEFAULT_PRIVACY_MOCK };
 }
 
 function isFollowersOnlyMock(userId: string): boolean {
-  return privateIds.has(userId) || privacyOf(userId).postVisibility === "followers";
+  const privacy = privacyOf(userId);
+  return privateIds.has(userId) || privacy.postVisibility === "followers" || privacy.isPrivate;
 }
 
 /** G2.3: safety hides in either direction (block/mute/reverse-block). */
@@ -901,22 +1090,63 @@ function isPostHiddenFromViewerMock(authorId: string): boolean {
 }
 
 /**
- * Notif prefs mock (G2.3): single-viewer toggles, all on by default.
- * `like` off hides `like` notices but `follow` notices stay (acceptance).
+ * Notif prefs mock (G2.3, S4 expansion): single-viewer toggles, all on by
+ * default. `like` off hides `like` notices but `follow` notices stay
+ * (acceptance). `pushMaster` is stored, not applied to the in-app inbox —
+ * it only gates push delivery. Quiet hours defaults off, 22:00–07:00.
  */
-const notifPrefsMock: Record<string, boolean> = {
+type QuietHoursMock = { enabled: boolean; start: string; end: string };
+
+type NotifPrefsMock = {
+  pushMaster: boolean;
+  like: boolean;
+  follow: boolean;
+  comment: boolean;
+  mention: boolean;
+  message: boolean;
+  followRequest: boolean;
+  reels: boolean;
+  live: boolean;
+  previewInApp: boolean;
+  quietHours: QuietHoursMock;
+};
+
+const notifPrefsMock: NotifPrefsMock = {
+  pushMaster: true,
   like: true,
   follow: true,
   comment: true,
   mention: true,
   message: true,
+  followRequest: true,
+  reels: true,
+  live: true,
+  previewInApp: true,
+  quietHours: { enabled: false, start: "22:00", end: "07:00" },
 };
 
-function prefKeyForNotifKind(kind: string): string {
+const BOOLEAN_NOTIF_KEYS = [
+  "pushMaster",
+  "like",
+  "follow",
+  "comment",
+  "mention",
+  "message",
+  "followRequest",
+  "reels",
+  "live",
+  "previewInApp",
+] as const;
+
+function prefKeyForNotifKind(kind: string): "like" | "follow" | "mention" {
   // `post` (someone shared) follows the `follow` toggle — those notices only
   // exist for followed authors. Mirrors the entity's `prefKeyForKind`.
-  if (kind === "post") return "follow";
-  return kind;
+  if (kind === "like" || kind === "mention") return kind;
+  return "follow";
+}
+
+function isHhmm(value: unknown): value is string {
+  return typeof value === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
 }
 
 function mockNotifPrefsResponse(bodyText: string | null): Response {
@@ -930,10 +1160,12 @@ function mockNotifPrefsResponse(bodyText: string | null): Response {
   } catch {
     return jsonResponse({ message: "[mock] Invalid JSON" }, 400);
   }
-  const keys = ["like", "follow", "comment", "mention", "message"];
-  const next = { ...notifPrefsMock };
+  const next: NotifPrefsMock = {
+    ...notifPrefsMock,
+    quietHours: { ...notifPrefsMock.quietHours },
+  };
   let touched = false;
-  for (const key of keys) {
+  for (const key of BOOLEAN_NOTIF_KEYS) {
     if (!(key in patch)) continue;
     if (typeof patch[key] !== "boolean") {
       return jsonResponse({ message: `[mock] Invalid notif pref ${key}` }, 400);
@@ -941,9 +1173,112 @@ function mockNotifPrefsResponse(bodyText: string | null): Response {
     next[key] = patch[key] as boolean;
     touched = true;
   }
+  if ("quietHours" in patch) {
+    const raw = patch["quietHours"];
+    if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
+      return jsonResponse({ message: "[mock] Invalid quietHours" }, 400);
+    }
+    const quiet = raw as Record<string, unknown>;
+    if (typeof quiet["enabled"] !== "boolean") {
+      return jsonResponse({ message: "[mock] Invalid quietHours.enabled" }, 400);
+    }
+    if (!isHhmm(quiet["start"]) || !isHhmm(quiet["end"])) {
+      return jsonResponse({ message: "[mock] Invalid quietHours time" }, 400);
+    }
+    next.quietHours = {
+      enabled: quiet["enabled"],
+      start: quiet["start"],
+      end: quiet["end"],
+    };
+    touched = true;
+  }
   if (!touched) return jsonResponse({ message: "[mock] Empty prefs patch" }, 400);
-  Object.assign(notifPrefsMock, next);
-  return jsonResponse({ ...notifPrefsMock }, 200);
+  notifPrefsMock.pushMaster = next.pushMaster;
+  notifPrefsMock.like = next.like;
+  notifPrefsMock.follow = next.follow;
+  notifPrefsMock.comment = next.comment;
+  notifPrefsMock.mention = next.mention;
+  notifPrefsMock.message = next.message;
+  notifPrefsMock.followRequest = next.followRequest;
+  notifPrefsMock.reels = next.reels;
+  notifPrefsMock.live = next.live;
+  notifPrefsMock.previewInApp = next.previewInApp;
+  notifPrefsMock.quietHours = next.quietHours;
+  return jsonResponse(
+    { ...notifPrefsMock, quietHours: { ...notifPrefsMock.quietHours } },
+    200,
+  );
+}
+
+/**
+ * S6 storage prefs + usage.
+ * `cacheBytes` starts at ~128.4 MB so the screen shows mock MB; clearing
+ * zeroes it. Prefs validate `autoplay` against the entity enum.
+ */
+type StoragePrefsMock = {
+  autoplay: "never" | "wifi" | "always";
+  hdUpload: boolean;
+  dataSaver: boolean;
+};
+
+const storagePrefsMock: StoragePrefsMock = {
+  autoplay: "wifi",
+  hdUpload: false,
+  dataSaver: false,
+};
+
+const storageUsageMock: { cacheBytes: number; mediaBytes: number } = {
+  cacheBytes: 134_637_158,
+  mediaBytes: 90_371_276,
+};
+
+function mockStoragePrefsResponse(): Response {
+  return jsonResponse({ ...storagePrefsMock }, 200);
+}
+
+function mockUpdateStoragePrefsResponse(bodyText: string | null): Response {
+  let patch: Record<string, unknown>;
+  try {
+    const parsed: unknown = bodyText ? (JSON.parse(bodyText) as unknown) : null;
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return jsonResponse({ message: "[mock] Invalid JSON" }, 400);
+    }
+    patch = parsed as Record<string, unknown>;
+  } catch {
+    return jsonResponse({ message: "[mock] Invalid JSON" }, 400);
+  }
+  const next: StoragePrefsMock = { ...storagePrefsMock };
+  let touched = false;
+  if ("autoplay" in patch) {
+    const mode = patch["autoplay"];
+    if (mode !== "never" && mode !== "wifi" && mode !== "always") {
+      return jsonResponse({ message: "[mock] Invalid storage pref autoplay" }, 400);
+    }
+    next.autoplay = mode;
+    touched = true;
+  }
+  for (const key of ["hdUpload", "dataSaver"] as const) {
+    if (!(key in patch)) continue;
+    if (typeof patch[key] !== "boolean") {
+      return jsonResponse({ message: `[mock] Invalid storage pref ${key}` }, 400);
+    }
+    next[key] = patch[key] as boolean;
+    touched = true;
+  }
+  if (!touched) return jsonResponse({ message: "[mock] Empty storage prefs patch" }, 400);
+  storagePrefsMock.autoplay = next.autoplay;
+  storagePrefsMock.hdUpload = next.hdUpload;
+  storagePrefsMock.dataSaver = next.dataSaver;
+  return jsonResponse({ ...storagePrefsMock }, 200);
+}
+
+function mockStorageUsageResponse(): Response {
+  return jsonResponse({ ...storageUsageMock }, 200);
+}
+
+function mockClearCacheResponse(): Response {
+  storageUsageMock.cacheBytes = 0;
+  return jsonResponse({ ...storageUsageMock }, 200);
 }
 
 function mockUpdatePrivacyResponse(bodyText: string | null): Response {
@@ -981,6 +1316,44 @@ function mockUpdatePrivacyResponse(bodyText: string | null): Response {
       return jsonResponse({ message: "[mock] Invalid tagAudience" }, 400);
     }
     next.tagAudience = patch["tagAudience"] as PrivacyMock["tagAudience"];
+    touched = true;
+  }
+  if ("isPrivate" in patch) {
+    if (typeof patch["isPrivate"] !== "boolean") {
+      return jsonResponse({ message: "[mock] Invalid isPrivate" }, 400);
+    }
+    next.isPrivate = patch["isPrivate"];
+    touched = true;
+  }
+  if ("mentionAudience" in patch) {
+    if (!allowedAudiences.includes(patch["mentionAudience"] as string)) {
+      return jsonResponse({ message: "[mock] Invalid mentionAudience" }, 400);
+    }
+    next.mentionAudience = patch["mentionAudience"] as PrivacyMock["mentionAudience"];
+    touched = true;
+  }
+  if ("storyAudience" in patch) {
+    const storyAudience = patch["storyAudience"];
+    if (
+      storyAudience !== "everyone" &&
+      storyAudience !== "followers" &&
+      storyAudience !== "close_friends"
+    ) {
+      return jsonResponse({ message: "[mock] Invalid storyAudience" }, 400);
+    }
+    next.storyAudience = storyAudience;
+    touched = true;
+  }
+  if ("sensitiveFilter" in patch) {
+    const sensitiveFilter = patch["sensitiveFilter"];
+    if (
+      sensitiveFilter !== "allow" &&
+      sensitiveFilter !== "limit" &&
+      sensitiveFilter !== "hide"
+    ) {
+      return jsonResponse({ message: "[mock] Invalid sensitiveFilter" }, 400);
+    }
+    next.sensitiveFilter = sensitiveFilter;
     touched = true;
   }
   if (!touched) return jsonResponse({ message: "[mock] Empty privacy patch" }, 400);
@@ -1096,6 +1469,88 @@ function mockExportResponse(): Response {
   );
 }
 
+/**
+ * Security mock (S2): 2FA enroll/confirm/disable + login alerts.
+ * Module-level store so enroll state persists for the session (same
+ * discipline as the sessions store). The mock authenticator code is
+ * "123456"; the backend contract is in `schedule/settings-native-plan.md` §5.
+ */
+const MOCK_2FA_CODE = "123456";
+const MOCK_2FA_SECRET = "MOCK2FASECRETABCD";
+
+const securityStore: {
+  twoFactorEnabled: boolean;
+  pendingSecret: string | null;
+  loginAlertsEnabled: boolean;
+} = {
+  twoFactorEnabled: false,
+  pendingSecret: null,
+  loginAlertsEnabled: true,
+};
+
+function mockTwoFactorStatusResponse(): Response {
+  return jsonResponse({ enabled: securityStore.twoFactorEnabled }, 200);
+}
+
+function mockTwoFactorEnableResponse(): Response {
+  securityStore.pendingSecret = MOCK_2FA_SECRET;
+  return jsonResponse(
+    {
+      secret: MOCK_2FA_SECRET,
+      otpauthUrl: `otpauth://totp/Titan:ava?secret=${MOCK_2FA_SECRET}&issuer=Titan`,
+    },
+    200,
+  );
+}
+
+function mockTwoFactorConfirmResponse(bodyText: string | null): Response {
+  let code: unknown = null;
+  try {
+    const parsed: unknown = bodyText ? (JSON.parse(bodyText) as unknown) : null;
+    if (parsed !== null && typeof parsed === "object") {
+      code = (parsed as Record<string, unknown>)["code"];
+    }
+  } catch {
+    return jsonResponse({ message: "[mock] Invalid JSON" }, 400);
+  }
+  if (!securityStore.pendingSecret) {
+    return jsonResponse({ message: "[mock] No pending enrollment" }, 400);
+  }
+  if (code !== MOCK_2FA_CODE) {
+    return jsonResponse({ message: "[mock] Invalid code" }, 400);
+  }
+  securityStore.twoFactorEnabled = true;
+  securityStore.pendingSecret = null;
+  return jsonResponse({ ok: true }, 200);
+}
+
+function mockTwoFactorDisableResponse(): Response {
+  securityStore.twoFactorEnabled = false;
+  securityStore.pendingSecret = null;
+  return jsonResponse({ ok: true }, 200);
+}
+
+function mockLoginAlertsResponse(): Response {
+  return jsonResponse({ enabled: securityStore.loginAlertsEnabled }, 200);
+}
+
+function mockUpdateLoginAlertsResponse(bodyText: string | null): Response {
+  let enabled: unknown = null;
+  try {
+    const parsed: unknown = bodyText ? (JSON.parse(bodyText) as unknown) : null;
+    if (parsed !== null && typeof parsed === "object") {
+      enabled = (parsed as Record<string, unknown>)["enabled"];
+    }
+  } catch {
+    return jsonResponse({ message: "[mock] Invalid JSON" }, 400);
+  }
+  if (typeof enabled !== "boolean") {
+    return jsonResponse({ message: "[mock] enabled must be a boolean" }, 400);
+  }
+  securityStore.loginAlertsEnabled = enabled;
+  return jsonResponse({ enabled }, 200);
+}
+
 function relationshipFor(userId: string): Response {
   if (!knownUserId(userId)) return notFound("GET", `/users/${userId}/relationship`);
   const override = relationshipOverrides.get(userId) ?? {
@@ -1133,6 +1588,38 @@ function mockSafetyResponse(
   if (patch.blockedByMe === false) blockPairs.delete(`${ME_ID}>${userId}`);
   // Full relationship shape (follow fields included) so entity parse keeps passing.
   return relationshipFor(userId);
+}
+
+/**
+ * S3 safety lists (`GET /blocks`, `GET /mutes`).
+ * Block list unions explicit overrides with seeded `ME_ID>target` pairs;
+ * a target who blocked me (`target>ME_ID`) never appears in my list.
+ */
+function mockSafetyListResponse(kind: "block" | "mute"): Response {
+  const ids = new Set<string>();
+  relationshipOverrides.forEach((rel, userId) => {
+    if (kind === "block" ? rel.blockedByMe : rel.mutedByMe) ids.add(userId);
+  });
+  if (kind === "block") {
+    blockPairs.forEach((pair) => {
+      const separator = pair.indexOf(">");
+      const from = pair.slice(0, separator);
+      const to = pair.slice(separator + 1);
+      if (from === ME_ID && to) ids.add(to);
+    });
+  }
+  const items: { id: string; handle: string; displayName: string; avatarUrl: string | null }[] = [];
+  for (const id of ids) {
+    const user = findMockUser(id);
+    if (!user) continue;
+    items.push({
+      id: user.id,
+      handle: user.handle,
+      displayName: user.displayName,
+      avatarUrl: user.avatarUrl,
+    });
+  }
+  return jsonResponse({ items }, 200);
 }
 
 function mockReportResponse(bodyText: string | null): Response {
@@ -1305,7 +1792,9 @@ const commentStore: CommentMockItem[] = buildComments();
 function knownPostId(id: string): boolean {
   return (
     !isPostGone(id) &&
-    (mockPosts.some((post) => post.id === id) || feedPosts.some((post) => post.id === id))
+    (mockPosts.some((post) => post.id === id) ||
+      feedPosts.some((post) => post.id === id) ||
+      reelSyntheticPosts.some((post) => post.id === id))
   );
 }
 
@@ -1420,13 +1909,39 @@ function buildFeedPosts(): FeedMockPost[] {
   for (let i = 1; i <= 39; i++) {
     const author = feedAuthors[i % feedAuthors.length] ?? feedAuthors[0];
     const hasMedia = i % 3 !== 0;
-    // F7a demo: 3 public mp4 spread across pages so only one is visible at a time.
+    // Backend display states: PUBLIC READY, RESTRICTED READY, PROCESSING, FAILED.
     const videoUrlByIndex: Record<number, string> = {
       5: "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4",
       14: "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4",
       27: "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerEscapes.mp4",
+      31: "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerFun.mp4",
     };
     const videoUrl = videoUrlByIndex[i];
+    // VC1.7: the same three test mp4s also carry 9:16 metadata + poster.
+    const videoMetaByIndex: Record<number, MockPostVideo> = {
+      5: {
+        durationMs: 30_000,
+        width: 1080,
+        height: 1920,
+        thumbnailUrl: "https://picsum.photos/seed/feed-p-5-poster/540/960",
+        hasAudio: true,
+      },
+      14: {
+        durationMs: 15_000,
+        width: 1080,
+        height: 1920,
+        thumbnailUrl: "https://picsum.photos/seed/feed-p-14-poster/540/960",
+        hasAudio: true,
+      },
+      27: {
+        durationMs: 20_000,
+        width: 1080,
+        height: 1920,
+        thumbnailUrl: "https://picsum.photos/seed/feed-p-27-poster/540/960",
+        hasAudio: true,
+      },
+    };
+    const video = videoUrl ? (videoMetaByIndex[i] ?? null) : null;
     // G1.5 seeds: one hashtag post, one mention post, one link post
     // (deterministic ids for deep taps + e2e).
     // G2.2: extra hashtag seeds so trending has deterministic counts
@@ -1457,6 +1972,7 @@ function buildFeedPosts(): FeedMockPost[] {
         : videoUrl
           ? [{ kind: "video", url: videoUrl }]
           : [{ kind: "image", url: `https://picsum.photos/seed/feed-p-${i}/800/600` }],
+      video,
       likeCount: (i * 37) % 500,
       likedByMe: i % 5 === 0,
       createdAt: new Date(baseTime - i * 3_600_000).toISOString(),
@@ -1468,6 +1984,178 @@ function buildFeedPosts(): FeedMockPost[] {
 
 /** 40 posts; `cursor` is an offset (`"0"`, `"10"`, ...). */
 const feedPosts: FeedMockPost[] = buildFeedPosts();
+
+/**
+ * R0 reels synthetic clips (TBD-backend): `reel-1` is the visible PUBLIC READY
+ * clip the feed fixtures lack (their only visible READY video is the
+ * RESTRICTED `feed-p-14`). Kept in one list so the reels page, like, comment,
+ * content-post, and view-beacon mocks treat it as a real post.
+ */
+const reelSyntheticPosts: FeedMockPost[] = [
+  {
+    id: "reel-1",
+    authorId: "u-1",
+    body: "Reels public clip.",
+    media: [
+      {
+        kind: "video",
+        url: "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4",
+      },
+    ],
+    video: {
+      durationMs: 30_000,
+      width: 1080,
+      height: 1920,
+      thumbnailUrl: "https://picsum.photos/seed/reel-1-poster/540/960",
+      hasAudio: true,
+    },
+    likeCount: 42,
+    likedByMe: false,
+    createdAt: "2026-09-09T09:00:00.000Z",
+  },
+];
+
+function findReelSyntheticPost(id: string): FeedMockPost | undefined {
+  return reelSyntheticPosts.find((post) => post.id === id);
+}
+
+const MOCK_HLS_PUBLIC = "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8";
+const MOCK_HLS_RESTRICTED =
+  "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8?token=mock-restricted";
+
+type MockWireMedia = {
+  mediaId: string;
+  displayOrder: number;
+  status: string | null;
+  visibility: "PUBLIC" | "RESTRICTED" | null;
+  displayUrl: Record<string, unknown> | null;
+};
+
+type MockWirePost = {
+  id: string;
+  actorId: string;
+  ownerType: "USER";
+  ownerId: string;
+  schoolId: string;
+  content: string | null;
+  media: MockWireMedia[];
+  visibilityScope: "PUBLIC";
+  visibilityRefId: null;
+  status: "PUBLISHED";
+  poll: null;
+  pinnedAt: null;
+  commentCount: number;
+  reactionCount: number;
+  hiddenReason: null;
+  hiddenAt: null;
+  publishedAt: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+type MockPostLike = {
+  id: string;
+  authorId: string;
+  body: string;
+  media: { kind: string; url: string }[];
+  video?: MockPostVideo | null;
+  likeCount: number;
+  likedByMe: boolean;
+  createdAt: string;
+};
+
+/** Video states used by the deterministic feed fixtures (matches the plan). */
+function mockVideoDisplay(
+  postId: string,
+  fallbackThumbnail: string | null,
+): Pick<MockWireMedia, "status" | "visibility" | "displayUrl"> {
+  const thumbnailUrl =
+    fallbackThumbnail ?? `https://picsum.photos/seed/${postId}-poster/540/960`;
+  if (postId === "feed-p-14") {
+    const expiresAt = new Date(Date.now() + 6 * 3_600_000).toISOString();
+    return {
+      status: "READY",
+      visibility: "RESTRICTED",
+      displayUrl: {
+        kind: "video-restricted",
+        mediaId: `m-${postId}`,
+        visibility: "RESTRICTED",
+        playbackUrl: MOCK_HLS_RESTRICTED,
+        thumbnailUrl,
+        expiresAt,
+      },
+    };
+  }
+  if (postId === "feed-p-27") {
+    return { status: "PROCESSING", visibility: null, displayUrl: null };
+  }
+  if (postId === "feed-p-31") {
+    return { status: "FAILED", visibility: null, displayUrl: null };
+  }
+  return {
+    status: "READY",
+    visibility: "PUBLIC",
+    displayUrl: {
+      kind: "video-public",
+      mediaId: `m-${postId}`,
+      visibility: "PUBLIC",
+      playbackUrl: MOCK_HLS_PUBLIC,
+      thumbnailUrl,
+    },
+  };
+}
+
+/** Convert the internal mock fixture into a backend `PostResponseDto`. */
+function toPostWire(post: MockPostLike): MockWirePost {
+  const media: MockWireMedia[] = post.media.map((item, index) => {
+    if (item.kind === "video") {
+      const state = mockVideoDisplay(post.id, post.video?.thumbnailUrl ?? null);
+      return {
+        mediaId: `m-${post.id}-${index}`,
+        displayOrder: index,
+        ...state,
+      };
+    }
+    return {
+      mediaId: `m-${post.id}-${index}`,
+      displayOrder: index,
+      status: "READY",
+      visibility: "PUBLIC",
+      displayUrl: {
+        kind: "image-public",
+        mediaId: `m-${post.id}-${index}`,
+        visibility: "PUBLIC",
+        basePath: item.url,
+        thumbnail: item.url,
+        original: item.url,
+      },
+    };
+  });
+  return {
+    id: post.id,
+    actorId: post.authorId,
+    ownerType: "USER",
+    ownerId: post.authorId,
+    schoolId: "00000000-0000-4000-8000-000000000001",
+    content: post.body.length > 0 ? post.body : null,
+    media,
+    visibilityScope: "PUBLIC",
+    visibilityRefId: null,
+    status: "PUBLISHED",
+    poll: null,
+    pinnedAt: null,
+    commentCount: 0,
+    reactionCount: post.likeCount,
+    hiddenReason: null,
+    hiddenAt: null,
+    publishedAt: post.createdAt,
+    createdAt: post.createdAt,
+    updatedAt: post.createdAt,
+  };
+}
+
+/** Posts created through `POST /api/content/posts` (wire shape). */
+const mockCreatedPosts = new Map<string, MockWirePost>();
 
 /** 25 notifications + 1 forced-failure item; built after feed fixtures. */
 const notificationsFixtures: NotificationMockItem[] = [
@@ -1485,15 +2173,58 @@ function feedPageResponse(cursor: string | null): Response {
   const live = feedPosts.filter(
     (post) => !isPostGone(post.id) && !isPostHiddenFromViewerMock(post.authorId),
   );
-  const items = live.slice(offset, offset + FEED_PAGE_SIZE).map((post) => ({
-    post,
-    author: feedAuthors.find((author) => author.id === post.authorId) ?? feedAuthors[0],
-  }));
+  const items = live.slice(offset, offset + FEED_PAGE_SIZE).map(toPostWire);
   const next = offset + FEED_PAGE_SIZE;
   return jsonResponse(
-    { items, nextCursor: next < live.length ? String(next) : null },
+    apiEnvelope("/api/feed/home-main", {
+      items,
+      nextCursor: next < live.length ? String(next) : null,
+    }),
     200,
   );
+}
+
+/**
+ * R0 reels mock (TBD-backend): proposed `GET /api/feed/reels`.
+ * Server filters READY-only in production; this mock intentionally leaks one
+ * PROCESSING item (`feed-p-27`) so the client skips invalid entries without
+ * failing the page. Shape mirrors `home-main` (`{ items, nextCursor }`).
+ */
+function reelsPageResponse(cursor: string | null): Response {
+  let offset = 0;
+  if (cursor !== null) {
+    const parsed = Number.parseInt(cursor, 10);
+    if (Number.isInteger(parsed) && parsed >= 0) offset = parsed;
+  }
+  // Synthetic PUBLIC READY clip (visible author) — feed fixtures only carry
+  // one visible READY video (`feed-p-14` RESTRICTED), so reels needs its own.
+  const syntheticPublic = findReelSyntheticPost("reel-1");
+  const leaked = feedPosts.find((post) => post.id === "feed-p-27");
+  const restricted = feedPosts.find((post) => post.id === "feed-p-14");
+  const candidates = [syntheticPublic, restricted, leaked].filter(
+    (post): post is (typeof feedPosts)[number] => {
+      if (!post) return false;
+      return !isPostGone(post.id) && !isPostHiddenFromViewerMock(post.authorId);
+    },
+  );
+  const items = candidates.slice(offset, offset + FEED_PAGE_SIZE).map(toPostWire);
+  const next = offset + FEED_PAGE_SIZE;
+  return jsonResponse(
+    apiEnvelope("/api/feed/reels", {
+      items,
+      nextCursor: next < candidates.length ? String(next) : null,
+    }),
+    200,
+  );
+}
+
+/** R0 view-beacon mock (TBD-backend): `POST /posts/:id/view` → `{ ok: true }`. */
+function mockPostViewResponse(id: string): Response {
+  if (findReelSyntheticPost(id)) return jsonResponse({ ok: true }, 200);
+  const known =
+    mockPosts.some((post) => post.id === id) || feedPosts.some((post) => post.id === id);
+  if (!known || isPostGone(id)) return notFound("POST", `/posts/${id}/view`);
+  return jsonResponse({ ok: true }, 200);
 }
 
 function userPostsPageResponse(userId: string, cursor: string | null): Response {
@@ -1507,10 +2238,7 @@ function userPostsPageResponse(userId: string, cursor: string | null): Response 
     const parsed = Number.parseInt(cursor, 10);
     if (Number.isInteger(parsed) && parsed >= 0) offset = parsed;
   }
-  const items = mine.slice(offset, offset + FEED_PAGE_SIZE).map((post) => ({
-    post,
-    author: feedAuthors.find((author) => author.id === post.authorId) ?? feedAuthors[0],
-  }));
+  const items = mine.slice(offset, offset + FEED_PAGE_SIZE).map(toPostWire);
   const next = offset + FEED_PAGE_SIZE;
   return jsonResponse(
     { items, nextCursor: next < mine.length ? String(next) : null },
@@ -1638,22 +2366,297 @@ function mockUploadResponse(kind: "image" | "video"): Response {
       ? MOCK_VIDEO_URL
       : `https://picsum.photos/seed/upload-${stamp}/800/600`;
   mockUploads.set(mediaId, { kind, url });
+  if (kind === "video") {
+    return jsonResponse(
+      {
+        mediaId,
+        url,
+        kind,
+        durationMs: 15_000,
+        width: 1080,
+        height: 1920,
+        mimeType: "video/mp4",
+        hasAudio: true,
+        sizeBytes: 4_200_000,
+      },
+      200,
+    );
+  }
   return jsonResponse({ mediaId, url, kind }, 200);
 }
 
-function mockCreatePostResponse(bodyText: string | null): Response {
-  let body = "";
-  let mediaIds: unknown = [];
+type MockMediaAsset = {
+  type: "VIDEO" | "IMAGE";
+  status: "PENDING" | "PROCESSING" | "READY" | "FAILED";
+  visibility: "PUBLIC";
+  ownerId: string;
+  uploadUrl: string;
+  expiresAt: string;
+  thumbnailUrl: string;
+  polls: number;
+  failureReason?: string | null;
+};
+
+let mockMediaSeq = 0;
+const mockMediaStore = new Map<string, MockMediaAsset>();
+
+const MOCK_VIDEO_INIT_LIMIT = 10;
+const MOCK_VIDEO_INIT_WINDOW_MS = 3_600_000;
+const mockVideoInitTimestamps: number[] = [];
+
+function newMockMediaId(prefix: string): string {
+  return `${prefix}-${Date.now().toString(36)}-${mockMediaSeq++}`;
+}
+
+function mockVideoInitRateLimit(now: number): number | null {
+  while (
+    mockVideoInitTimestamps.length > 0 &&
+    now - (mockVideoInitTimestamps[0] ?? now) > MOCK_VIDEO_INIT_WINDOW_MS
+  ) {
+    mockVideoInitTimestamps.shift();
+  }
+  if (mockVideoInitTimestamps.length >= MOCK_VIDEO_INIT_LIMIT) {
+    const oldest = mockVideoInitTimestamps[0] ?? now;
+    return Math.max(1, Math.ceil((oldest + MOCK_VIDEO_INIT_WINDOW_MS - now) / 1000));
+  }
+  mockVideoInitTimestamps.push(now);
+  return null;
+}
+
+function mockVideoInitResponse(bodyText: string | null): Response {
+  let mimeType = "video/mp4";
   try {
     const parsed: unknown = bodyText ? (JSON.parse(bodyText) as unknown) : null;
     if (parsed !== null && typeof parsed === "object") {
-      const candidate = parsed as { body?: unknown; mediaIds?: unknown };
-      if (typeof candidate.body === "string") body = candidate.body.trim();
-      mediaIds = candidate.mediaIds;
+      const candidate = (parsed as { mimeType?: unknown }).mimeType;
+      if (typeof candidate === "string" && candidate.length > 0) mimeType = candidate;
     }
   } catch {
     return jsonResponse({ message: "[mock] Invalid JSON" }, 400);
   }
+  const now = Date.now();
+  const retryAfterSeconds = mockVideoInitRateLimit(now);
+  if (retryAfterSeconds !== null) {
+    return new Response(
+      JSON.stringify({
+        success: false,
+        statusCode: 429,
+        path: "/api/media/videos/init",
+        timestamp: new Date(now).toISOString(),
+        code: "MEDIA.RATE_LIMITED",
+        metadata: { retryAfterSeconds },
+      }),
+      {
+        status: 429,
+        headers: {
+          "Content-Type": "application/json",
+          "Retry-After": String(retryAfterSeconds),
+        },
+      },
+    );
+  }
+  const mediaId = newMockMediaId("media-video");
+  const uploadUrl = `https://upload.mock/upload/${mediaId}`;
+  const expiresAt = new Date(now + 30 * 60_000).toISOString();
+  mockMediaStore.set(mediaId, {
+    type: "VIDEO",
+    status: "PENDING",
+    visibility: "PUBLIC",
+    ownerId: ME_ID,
+    uploadUrl,
+    expiresAt,
+    thumbnailUrl: `https://picsum.photos/seed/${mediaId}/540/960`,
+    polls: 0,
+    failureReason: mimeType === "video/x-mock-too-long" ? "VIDEO_TOO_LONG" : null,
+  });
+  return jsonResponse(
+    apiEnvelope(
+      "/api/media/videos/init",
+      {
+        mediaId,
+        status: "PENDING",
+        streamUid: `stream-${mediaId}`,
+        uploadUrl,
+        expiresAt,
+        mimeType,
+      },
+      201,
+    ),
+    201,
+  );
+}
+
+function mockImagePresignResponse(bodyText: string | null): Response {
+  let mimeType = "image/jpeg";
+  try {
+    const parsed: unknown = bodyText ? (JSON.parse(bodyText) as unknown) : null;
+    if (parsed !== null && typeof parsed === "object") {
+      const candidate = (parsed as { mimeType?: unknown }).mimeType;
+      if (typeof candidate === "string" && candidate.length > 0) mimeType = candidate;
+    }
+  } catch {
+    return jsonResponse({ message: "[mock] Invalid JSON" }, 400);
+  }
+  const mediaId = newMockMediaId("media-image");
+  const uploadUrl = `https://upload.mock/upload/${mediaId}`;
+  const expiresAt = new Date(Date.now() + 10 * 60_000).toISOString();
+  mockMediaStore.set(mediaId, {
+    type: "IMAGE",
+    status: "PENDING",
+    visibility: "PUBLIC",
+    ownerId: ME_ID,
+    uploadUrl,
+    expiresAt,
+    thumbnailUrl: `https://picsum.photos/seed/${mediaId}/800/600`,
+    polls: 0,
+  });
+  return jsonResponse(
+    apiEnvelope(
+      "/api/media/images/presign",
+      {
+        mediaId,
+        status: "PENDING",
+        uploadUrl,
+        headers: { "Content-Type": mimeType },
+        expiresAt,
+      },
+      201,
+    ),
+    201,
+  );
+}
+
+function mockMediaDisplayUrl(asset: MockMediaAsset, id: string) {
+  if (asset.status !== "READY") return null;
+  if (asset.type === "VIDEO") {
+    return {
+      kind: "video-public",
+      mediaId: id,
+      visibility: "PUBLIC",
+      playbackUrl: MOCK_HLS_PUBLIC,
+      thumbnailUrl: asset.thumbnailUrl,
+    };
+  }
+  return {
+    kind: "image-public",
+    mediaId: id,
+    visibility: "PUBLIC",
+    basePath: asset.thumbnailUrl,
+    thumbnail: asset.thumbnailUrl,
+    original: asset.thumbnailUrl,
+  };
+}
+
+function mockMediaGetResponse(id: string): Response {
+  const asset = mockMediaStore.get(id);
+  if (!asset) return notFound("GET", `/api/media/${id}`);
+  if (asset.status === "PROCESSING") {
+    asset.polls += 1;
+    if (asset.polls >= 2) {
+      asset.status = asset.failureReason ? "FAILED" : "READY";
+    }
+  }
+  return jsonResponse(
+    apiEnvelope(`/api/media/${id}`, {
+      mediaId: id,
+      type: asset.type,
+      status: asset.status,
+      visibility: asset.visibility,
+      ownerId: asset.ownerId,
+      displayUrl: mockMediaDisplayUrl(asset, id),
+      failureReason: asset.failureReason ?? null,
+    }),
+    200,
+  );
+}
+
+function mockNotifyUploadedResponse(id: string): Response {
+  const asset = mockMediaStore.get(id);
+  if (!asset || asset.type !== "VIDEO") {
+    return notFound("POST", `/api/media/videos/${id}/notify-uploaded`);
+  }
+  asset.status = "PROCESSING";
+  asset.polls = 0;
+  return jsonResponse(
+    apiEnvelope(`/api/media/videos/${id}/notify-uploaded`, {
+      mediaId: id,
+      status: "PROCESSING",
+      changed: true,
+    }),
+    200,
+  );
+}
+
+function mockMediaConfirmResponse(id: string): Response {
+  const asset = mockMediaStore.get(id);
+  if (!asset || asset.type !== "IMAGE") {
+    return notFound("POST", `/api/media/${id}/confirm`);
+  }
+  asset.status = "READY";
+  return jsonResponse(
+    apiEnvelope(`/api/media/${id}/confirm`, {
+      mediaId: id,
+      status: "READY",
+      sizeBytes: 420_000,
+      changed: true,
+    }),
+    200,
+  );
+}
+
+/** Idempotency key / clientRequestId → created post id (server keeps it). */
+const mockIdempotentPosts = new Map<string, string>();
+
+function mockCreatePostResponse(
+  bodyText: string | null,
+  headers: Record<string, string>,
+): Response {
+  let body = "";
+  let mediaIds: unknown = [];
+  let coverId: string | null = null;
+  let clientRequestId: string | null = null;
+  let ownerType: unknown = null;
+  try {
+    const parsed: unknown = bodyText ? (JSON.parse(bodyText) as unknown) : null;
+    if (parsed !== null && typeof parsed === "object") {
+      const candidate = parsed as {
+        body?: unknown;
+        content?: unknown;
+        mediaIds?: unknown;
+        video?: unknown;
+        coverMediaId?: unknown;
+        clientRequestId?: unknown;
+        ownerType?: unknown;
+      };
+      ownerType = candidate.ownerType ?? null;
+      if (typeof candidate.content === "string") body = candidate.content.trim();
+      else if (typeof candidate.body === "string") body = candidate.body.trim();
+      mediaIds = candidate.mediaIds;
+      if (typeof candidate.coverMediaId === "string") {
+        coverId = candidate.coverMediaId;
+      } else if (candidate.video !== null && typeof candidate.video === "object") {
+        const videoCover = (candidate.video as { coverMediaId?: unknown }).coverMediaId;
+        if (typeof videoCover === "string") coverId = videoCover;
+      }
+      if (typeof candidate.clientRequestId === "string") {
+        clientRequestId = candidate.clientRequestId;
+      }
+    }
+  } catch {
+    return jsonResponse({ message: "[mock] Invalid JSON" }, 400);
+  }
+
+  const idempotencyKey = clientRequestId ?? headers["idempotency-key"] ?? null;
+  if (idempotencyKey) {
+    const existing = mockIdempotentPosts.get(idempotencyKey);
+    if (existing) {
+      return jsonResponse(
+        apiEnvelope("/api/content/posts", { postId: existing }, 201),
+        201,
+      );
+    }
+  }
+
   if (
     body.length > 280 ||
     !Array.isArray(mediaIds) ||
@@ -1662,31 +2665,122 @@ function mockCreatePostResponse(bodyText: string | null): Response {
   ) {
     return jsonResponse({ message: "[mock] Invalid create-post input" }, 400);
   }
-  const media = (mediaIds as unknown[]).slice(0, 4).map((id, index) => {
-    const uploaded = typeof id === "string" ? mockUploads.get(id) : undefined;
-    return (
-      uploaded ?? {
-        kind: "image" as const,
-        url: `https://picsum.photos/seed/new-${Date.now()}-${index}/800/600`,
+
+  // P4: user covers are v1 USER-only, exactly one media, and a confirmed image.
+  if (coverId) {
+    if (ownerType !== "USER" || mediaIds.length !== 1) {
+      return jsonResponse({ message: "[mock] Invalid coverMediaId scope" }, 400);
+    }
+    const coverAsset = mockMediaStore.get(coverId);
+    if (!coverAsset || coverAsset.type !== "IMAGE" || coverAsset.status !== "READY") {
+      return jsonResponse({ message: "[mock] Invalid coverMediaId" }, 400);
+    }
+  }
+
+  const coverAsset = coverId ? mockMediaStore.get(coverId) : undefined;
+  const coverUpload = coverId ? mockUploads.get(coverId) : undefined;
+  const coverUrl = coverAsset?.thumbnailUrl ?? coverUpload?.url ?? null;
+  const media: MockWireMedia[] = (mediaIds as unknown[])
+    .slice(0, 4)
+    .map((rawId, index) => {
+      const id =
+        typeof rawId === "string" && rawId.length > 0
+          ? rawId
+          : `m-new-${Date.now()}-${index}`;
+      const asset = mockMediaStore.get(id);
+      const uploaded = mockUploads.get(id);
+      const isVideo = asset?.type === "VIDEO" || uploaded?.kind === "video";
+      if (isVideo) {
+        const thumbnailUrl =
+          coverUrl ??
+          asset?.thumbnailUrl ??
+          `https://picsum.photos/seed/${id}/540/960`;
+        return {
+          mediaId: id,
+          displayOrder: index,
+          status: "READY",
+          visibility: "PUBLIC",
+          displayUrl: {
+            kind: "video-public",
+            mediaId: id,
+            visibility: "PUBLIC",
+            playbackUrl: MOCK_HLS_PUBLIC,
+            thumbnailUrl,
+          },
+        };
       }
-    );
-  });
+      const url =
+        asset?.thumbnailUrl ??
+        uploaded?.url ??
+        `https://picsum.photos/seed/${id}/800/600`;
+      return {
+        mediaId: id,
+        displayOrder: index,
+        status: "READY",
+        visibility: "PUBLIC",
+        displayUrl: {
+          kind: "image-public",
+          mediaId: id,
+          visibility: "PUBLIC",
+          basePath: url,
+          thumbnail: url,
+          original: url,
+        },
+      };
+    });
+
+  const postId = `feed-p-new-${Date.now().toString(36)}`;
+  const now = new Date().toISOString();
+  const created: MockWirePost = {
+    id: postId,
+    actorId: mockUsers[0]?.id ?? ME_ID,
+    ownerType: "USER",
+    ownerId: mockUsers[0]?.id ?? ME_ID,
+    schoolId: "00000000-0000-4000-8000-000000000001",
+    content: body.length > 0 ? body : null,
+    media,
+    visibilityScope: "PUBLIC",
+    visibilityRefId: null,
+    status: "PUBLISHED",
+    poll: null,
+    pinnedAt: null,
+    commentCount: 0,
+    reactionCount: 0,
+    hiddenReason: null,
+    hiddenAt: null,
+    publishedAt: now,
+    createdAt: now,
+    updatedAt: now,
+  };
+  mockCreatedPosts.set(postId, created);
+  if (idempotencyKey) mockIdempotentPosts.set(idempotencyKey, postId);
   return jsonResponse(
-    {
-      id: `feed-p-new-${Date.now().toString(36)}`,
-      authorId: mockUsers[0]?.id ?? "u-1",
-      body,
-      media,
-      likeCount: 0,
-      likedByMe: false,
-      createdAt: new Date().toISOString(),
-    },
+    apiEnvelope("/api/content/posts", { postId }, 201),
     201,
   );
 }
 
+function mockContentPostResponse(id: string): Response {
+  const created = mockCreatedPosts.get(id);
+  if (created) {
+    return jsonResponse(apiEnvelope(`/api/content/posts/${id}`, created), 200);
+  }
+  if (isPostGone(id)) return notFound("GET", `/api/content/posts/${id}`);
+  const base =
+    findReelSyntheticPost(id) ??
+    mockPosts.find((post) => post.id === id) ??
+    feedPosts.find((post) => post.id === id);
+  if (!base) return notFound("GET", `/api/content/posts/${id}`);
+  return jsonResponse(
+    apiEnvelope(`/api/content/posts/${id}`, toPostWire(base)),
+    200,
+  );
+}
+
 function mockLikeResponse(id: string, bodyText: string | null): Response {
-  const base = [...mockPosts, ...feedPosts].find((post) => post.id === id);
+  const base =
+    findReelSyntheticPost(id) ??
+    [...mockPosts, ...feedPosts].find((post) => post.id === id);
   if (!base || isPostGone(id)) return notFound("POST", `/posts/${id}/like`);
   if (id === FAIL_LIKE_POST_ID) {
     return jsonResponse({ message: "[mock] forced like failure" }, 500);
@@ -1715,14 +2809,41 @@ function defaultEntityResponse(
   path: string,
   query: Record<string, string>,
   bodyText: string | null,
+  requestHeaders: Record<string, string>,
 ): Response | null {
-  if (method === "GET" && path === "/feed/home") {
+  if (method === "GET" && path === "/api/feed/home-main") {
     return feedPageResponse(query["cursor"] ?? null);
+  }
+  if (method === "GET" && path === "/api/feed/reels") {
+    return reelsPageResponse(query["cursor"] ?? null);
+  }
+  if (method === "GET") {
+    const contentPostMatch = /^\/api\/content\/posts\/([^/]+)$/.exec(path);
+    if (contentPostMatch?.[1]) {
+      return mockContentPostResponse(decodeURIComponent(contentPostMatch[1]));
+    }
+    const mediaMatch = /^\/api\/media\/([^/]+)$/.exec(path);
+    if (mediaMatch?.[1]) {
+      return mockMediaGetResponse(decodeURIComponent(mediaMatch[1]));
+    }
+    const postAuthorMatch = /^\/api\/users\/([^/]+)$/.exec(path);
+    if (postAuthorMatch?.[1]) {
+      const user = findMockUser(decodeURIComponent(postAuthorMatch[1]));
+      return user ? jsonResponse(user, 200) : notFound(method, path);
+    }
   }
   if (method === "GET" && (path === "/me" || path === "/users/me")) {
     return jsonResponse(mockUsers[0], 200);
   }
+  if (method === "GET" && path === "/api/me/profile") {
+    const me = mockUsers[0];
+    return me ? mockProfileResponse(me.id, path) : notFound(method, path);
+  }
   if (method === "GET") {
+    const publicProfileMatch = /^\/api\/profiles\/([^/]+)$/.exec(path);
+    if (publicProfileMatch?.[1]) {
+      return mockProfileResponse(decodeURIComponent(publicProfileMatch[1]), path);
+    }
     if (path === "/search") {
       return searchResponse(query["q"] ?? "", query["cursor"] ?? null);
     }
@@ -1733,13 +2854,34 @@ function defaultEntityResponse(
       return notificationsPageResponse(query["cursor"] ?? null);
     }
     if (path === "/notif-prefs") {
-      return jsonResponse({ ...notifPrefsMock }, 200);
+      return jsonResponse(
+        { ...notifPrefsMock, quietHours: { ...notifPrefsMock.quietHours } },
+        200,
+      );
+    }
+    if (path === "/blocks") {
+      return mockSafetyListResponse("block");
+    }
+    if (path === "/mutes") {
+      return mockSafetyListResponse("mute");
     }
     if (path === "/sessions") {
       return jsonResponse({ items: [...sessionStore] }, 200);
     }
+    if (path === "/auth/2fa/status") {
+      return mockTwoFactorStatusResponse();
+    }
+    if (path === "/auth/login-alerts") {
+      return mockLoginAlertsResponse();
+    }
     if (path === "/users/me/export") {
       return mockExportResponse();
+    }
+    if (path === "/storage/preferences") {
+      return mockStoragePrefsResponse();
+    }
+    if (path === "/storage/usage") {
+      return mockStorageUsageResponse();
     }
     if (path === "/conversations") {
       return conversationsPageResponse(query["cursor"] ?? null);
@@ -1837,11 +2979,39 @@ function defaultEntityResponse(
     if (path === "/auth/change-password") {
       return mockChangePasswordResponse(bodyText);
     }
+    if (path === "/auth/2fa/enable") {
+      return mockTwoFactorEnableResponse();
+    }
+    if (path === "/auth/2fa/confirm") {
+      return mockTwoFactorConfirmResponse(bodyText);
+    }
+    if (path === "/auth/2fa/disable") {
+      return mockTwoFactorDisableResponse();
+    }
     if (path === "/users/me/deactivate") {
       return jsonResponse({ ok: true, deactivatedAt: new Date().toISOString() }, 200);
     }
-    if (path === "/posts") {
-      return mockCreatePostResponse(bodyText);
+    if (path === "/storage/clear") {
+      return mockClearCacheResponse();
+    }
+    if (path === "/posts" || path === "/api/content/posts") {
+      // Headers are needed for Idempotency-Key replay.
+      const headers = requestHeaders;
+      return mockCreatePostResponse(bodyText, headers);
+    }
+    if (path === "/api/media/videos/init") {
+      return mockVideoInitResponse(bodyText);
+    }
+    if (path === "/api/media/images/presign") {
+      return mockImagePresignResponse(bodyText);
+    }
+    const notifyMatch = /^\/api\/media\/videos\/([^/]+)\/notify-uploaded$/.exec(path);
+    if (notifyMatch?.[1]) {
+      return mockNotifyUploadedResponse(decodeURIComponent(notifyMatch[1]));
+    }
+    const confirmMatch = /^\/api\/media\/([^/]+)\/confirm$/.exec(path);
+    if (confirmMatch?.[1]) {
+      return mockMediaConfirmResponse(decodeURIComponent(confirmMatch[1]));
     }
     // Multipart upload target (F1.2 composer media). The client sends
     // `FormData`, so there is no JSON body to validate — always succeed.
@@ -1851,6 +3021,10 @@ function defaultEntityResponse(
     const likeMatch = /^\/posts\/([^/]+)\/like$/.exec(path);
     if (likeMatch?.[1]) {
       return mockLikeResponse(decodeURIComponent(likeMatch[1]), bodyText);
+    }
+    const viewMatch = /^\/posts\/([^/]+)\/view$/.exec(path);
+    if (viewMatch?.[1]) {
+      return mockPostViewResponse(decodeURIComponent(viewMatch[1]));
     }
     const commentLikeMatch = /^\/comments\/([^/]+)\/like$/.exec(path);
     if (commentLikeMatch?.[1]) {
@@ -1904,6 +3078,21 @@ function defaultEntityResponse(
     }
     return null;
   }
+  if (method === "PUT") {
+    if (path === "/api/me/profile/social-links") {
+      return mockReplaceSocialLinksResponse(bodyText);
+    }
+    if (path === "/auth/login-alerts") {
+      return mockUpdateLoginAlertsResponse(bodyText);
+    }
+    if (path === "/storage/preferences") {
+      return mockUpdateStoragePrefsResponse(bodyText);
+    }
+    if (/^\/upload\/[^/]+$/.test(path)) {
+      return jsonResponse({ ok: true }, 200);
+    }
+    return null;
+  }
   if (method === "PATCH") {
     if (path === "/users/me" || path === "/me") {
       return mockUpdateProfileResponse(bodyText);
@@ -1951,6 +3140,12 @@ export function createMockFetch(options: MockFetchOptions = {}): typeof fetch {
     const path = requestPath(input);
     const query = requestQuery(input);
     const bodyText = requestBodyText(init);
+    const headers: Record<string, string> = {};
+    if (init?.headers) {
+      new Headers(init.headers).forEach((value, key) => {
+        headers[key.toLowerCase()] = value;
+      });
+    }
     const route = activeRoutes.find(
       (candidate) => candidate.method === method && candidate.path === path,
     );
@@ -1960,10 +3155,19 @@ export function createMockFetch(options: MockFetchOptions = {}): typeof fetch {
     }
 
     if (route) {
-      return jsonResponse(await route.handler({ method, path, bodyText }), route.status ?? 200);
+      return jsonResponse(
+        await route.handler({ method, path, bodyText, headers }),
+        route.status ?? 200,
+      );
     }
     if (usingDefaults) {
-      const entityResponse = defaultEntityResponse(method, path, query, bodyText);
+      const entityResponse = defaultEntityResponse(
+        method,
+        path,
+        query,
+        bodyText,
+        headers,
+      );
       if (entityResponse) return entityResponse;
     }
     return notFound(method, path);

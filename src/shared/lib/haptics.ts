@@ -26,12 +26,17 @@ async function run(action: () => Promise<unknown>): Promise<void> {
   }
 }
 
-/** Light tap — like, save, toggle. */
+/** Light tap — like, save, toggle, layer select, trim snap. */
 export function hapticLight(): Promise<void> {
   return run(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light));
 }
 
-/** Success notification — post published, message sent. */
+/** Medium tap — recording start/stop (spec §15.3). */
+export function hapticMedium(): Promise<void> {
+  return run(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium));
+}
+
+/** Success notification — post published, export finished. */
 export function hapticSuccess(): Promise<void> {
   return run(() => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success));
 }
@@ -39,4 +44,9 @@ export function hapticSuccess(): Promise<void> {
 /** Warning notification — destructive or blocked action. */
 export function hapticWarning(): Promise<void> {
   return run(() => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning));
+}
+
+/** Error notification — only when the failure blocks the user (spec §15.3). */
+export function hapticError(): Promise<void> {
+  return run(() => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error));
 }

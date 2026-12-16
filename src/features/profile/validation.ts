@@ -7,7 +7,13 @@
  * Image file checks (format/size) keep the old image on failure.
  */
 
-import { parseUpdateProfileInput } from "@/entities/user";
+import {
+  normalizeSocialUrl,
+  parseUpdateProfileInput,
+  SOCIAL_PLATFORMS,
+  type SocialLinkDrafts,
+  type SocialPlatform,
+} from "@/entities/user";
 
 export const PROFILE_DISPLAY_NAME_MAX = 50;
 export const PROFILE_BIO_MAX = 160;
@@ -58,10 +64,14 @@ export type ProfileFormValues = {
   avatarUrl: string | null;
   coverUrl: string | null;
   link: string;
+  socialLinks?: SocialLinkDrafts;
 };
 
 export type ProfileFormErrors = Partial<
-  Record<"displayName" | "bio" | "avatarUrl" | "coverUrl" | "link", string>
+  Record<
+    "displayName" | "bio" | "avatarUrl" | "coverUrl" | "link" | SocialPlatform,
+    string
+  >
 >;
 
 /** Field-level validation for the edit form (inline errors, no throw). */
@@ -95,6 +105,15 @@ export function validateProfileForm(values: ProfileFormValues): ProfileFormError
         if (values.avatarUrl !== null) errors.avatarUrl = "Avatar URL is invalid.";
         else if (values.coverUrl !== null) errors.coverUrl = "Cover URL is invalid.";
         else errors.displayName = "Some details are invalid. Check name, bio and link.";
+      }
+    }
+  }
+  if (values.socialLinks) {
+    for (const platform of SOCIAL_PLATFORMS) {
+      const raw = values.socialLinks[platform].trim();
+      if (raw.length === 0) continue;
+      if (!normalizeSocialUrl(raw)) {
+        errors[platform] = "Enter a valid URL.";
       }
     }
   }

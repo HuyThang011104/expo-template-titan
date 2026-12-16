@@ -45,7 +45,11 @@ export function Screen({
         style={[styles.flex, background, style]}
         testID={testID}
       >
-        <ScrollView contentContainerStyle={styles.grow}>{children}</ScrollView>
+        <ScrollView
+          contentContainerStyle={styles.grow}
+        >
+          {children}
+        </ScrollView>
       </SafeAreaView>
     );
   }

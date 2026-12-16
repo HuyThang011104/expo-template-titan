@@ -2,8 +2,13 @@
  * expo-sqlite singleton with `PRAGMA user_version` migrations.
  *
  * - Native only; web callers must use the `kv` fallback in `drafts.ts`.
- * - One database file (`titan.db`); migrations run once per version bump,
- *   each inside its own transaction (fail -> rollback -> retried next launch).
+ * - One database file (`titan.db`); migrations run once per version bump
+ *   in open order (fail -> retried next launch). No `withTransactionAsync`
+ *   here: DDL + `PRAGMA user_version` inside one transaction is what
+ *   surfaced `cannot rollback - no transaction is active` on fresh installs.
+ * - `getDatabase()` is single-flight: concurrent boot callers (outbox drain
+ *   + query restore) share one `openDatabaseAsync`, never two overlapping
+ *   opens/migrates on the same file.
  * - Production PRAGMAs on every open: WAL (read/write concurrency),
  *   `foreign_keys` (sqlite leaves them OFF by default), `busy_timeout`
  *   (wait on locks instead of crashing).
@@ -20,6 +25,7 @@ import { MIGRATIONS } from "./migrations";
 const DB_NAME = "titan.db";
 
 let db: SQLite.SQLiteDatabase | null = null;
+let dbPromise: Promise<SQLite.SQLiteDatabase> | null = null;
 let migratedVersion = -1;
 
 function assertNative(): void {
@@ -34,9 +40,11 @@ async function readUserVersion(database: SQLite.SQLiteDatabase): Promise<number>
 }
 
 async function configure(database: SQLite.SQLiteDatabase): Promise<void> {
-  await database.execAsync(
-    "PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;",
-  );
+  // One PRAGMA per exec: `journal_mode` must not run inside a transaction,
+  // and a combined multi-PRAGMA string hides which step failed.
+  await database.execAsync("PRAGMA journal_mode = WAL;");
+  await database.execAsync("PRAGMA foreign_keys = ON;");
+  await database.execAsync("PRAGMA busy_timeout = 5000;");
 }
 
 async function migrate(database: SQLite.SQLiteDatabase): Promise<void> {
@@ -45,11 +53,11 @@ async function migrate(database: SQLite.SQLiteDatabase): Promise<void> {
     (a, b) => a.version - b.version,
   );
   for (const migration of pending) {
-    // One transaction per migration: partial application never persists.
-    await database.withTransactionAsync(async () => {
-      await database.execAsync(migration.sql);
-      await database.execAsync(`PRAGMA user_version = ${migration.version}`);
-    });
+    // Sequential DDL then version bump. `execAsync` already handles the
+    // multi-statement v2 (`CREATE TABLE` + `CREATE INDEX`). Migrations stay
+    // idempotent via `IF NOT EXISTS`, so a retry after a crash is safe.
+    await database.execAsync(migration.sql);
+    await database.execAsync(`PRAGMA user_version = ${migration.version}`);
   }
   migratedVersion = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0;
 }
@@ -66,28 +74,49 @@ async function openFresh(): Promise<SQLite.SQLiteDatabase> {
   return fresh;
 }
 
+async function openFreshWithRecovery(): Promise<SQLite.SQLiteDatabase> {
+  try {
+    return await openFresh();
+  } catch (error) {
+    if (!isCorruption(error)) throw error;
+    // Unrecoverable file: drop it and rebuild from migrations.
+    // Unsynced drafts/outbox jobs are lost — accepted by design.
+    logger.warn("[db] database corrupt, rebuilding from migrations");
+    try {
+      await SQLite.deleteDatabaseAsync(DB_NAME);
+    } catch {
+      // Best effort; reopen recreates the file below.
+    }
+    return openFresh();
+  }
+}
+
 export async function getDatabase(): Promise<SQLite.SQLiteDatabase> {
   assertNative();
-  if (!db) {
-    try {
-      db = await openFresh();
-    } catch (error) {
-      if (!isCorruption(error)) throw error;
-      // Unrecoverable file: drop it and rebuild from migrations.
-      // Unsynced drafts/outbox jobs are lost — accepted by design.
-      logger.warn("[db] database corrupt, rebuilding from migrations");
-      db = null;
-      try {
-        await SQLite.deleteDatabaseAsync(DB_NAME);
-      } catch {
-        // Best effort; reopen recreates the file below.
-      }
-      db = await openFresh();
+  if (db) {
+    if (migratedVersion < 0) {
+      await migrate(db);
     }
-  } else if (migratedVersion < 0) {
-    await migrate(db);
+    return db;
   }
-  return db;
+  // Single-flight: every concurrent boot caller awaits the same open.
+  // Without this, outbox drain + query restore both call `openFresh()`
+  // on first launch and their overlapping migrates trip
+  // `cannot rollback - no transaction is active`.
+  if (!dbPromise) {
+    dbPromise = openFreshWithRecovery().then((fresh) => {
+      db = fresh;
+      return fresh;
+    });
+  }
+  try {
+    return await dbPromise;
+  } catch (error) {
+    // Let the next caller retry a fresh open instead of sticking on a
+    // rejected shared promise.
+    if (!db) dbPromise = null;
+    throw error;
+  }
 }
 
 /** Test-only teardown. Never call from product code. */
@@ -96,5 +125,6 @@ export async function closeDatabaseForTests(): Promise<void> {
     await db.closeAsync();
     db = null;
   }
+  dbPromise = null;
   migratedVersion = -1;
 }

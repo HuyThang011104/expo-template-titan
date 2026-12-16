@@ -1,4 +1,5 @@
 // Public API of `src/shared/media`. No deep imports.
+export { MuteProvider, useMuted, useMutedOptional } from "./mute-provider";
 export { AppImage, type AppImageProps } from "./image";
 export { AppVideo, type AppVideoProps } from "./video";
 export {
@@ -11,7 +12,42 @@ export {
   type PickedMedia,
   type PickedMediaKind,
 } from "./picker";
-export { uploadMedia, type UploadedMedia, type UploadOptions } from "./upload";
+export {
+  MediaError,
+  confirmImage,
+  getMedia,
+  initVideo,
+  isMediaError,
+  isMediaRateLimited,
+  isUploadUrlExpired,
+  notifyUploaded,
+  pollUntilReady,
+  presignImage,
+  putImage,
+  putToUploadUrl,
+  retryAfterSecondsOf,
+  uploadMedia,
+  type ImageUploadConfirmed,
+  type ImageUploadPresign,
+  type MediaAsset,
+  type MediaDisplayUrl,
+  type MediaErrorCode,
+  type MediaRequestOptions,
+  type MediaStatus,
+  type MediaType,
+  type MediaVisibility,
+  type PollUntilReadyOptions,
+  type PutToUploadUrlInput,
+  type PutToUploadUrlOptions,
+  type UploadFile,
+  type UploadFileInput,
+  type UploadFileResult,
+  type UploadProgress,
+  type UploadOptions,
+  type UploadedMedia,
+  type VideoUploadInit,
+  type VideoUploadNotified,
+} from "./upload";
 export {
   getLocalVideoMetadata,
   type LocalVideoMetadata,

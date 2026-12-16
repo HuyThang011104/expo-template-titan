@@ -5,15 +5,23 @@
  * Invalid items/users are skipped; `null` only when the page shape itself is bad.
  */
 
-import { parseFeedWireItem, type FeedWireItem } from "@/entities/post";
+import { parsePost, type Post } from "@/entities/post";
 import { parseUser, type User } from "@/entities/user";
 import { logger } from "@/shared/observability/logger";
 
 export type SearchPageWire = {
   users: User[];
-  items: FeedWireItem[];
+  items: Post[];
   nextCursor: string | null;
 };
+
+/** Legacy search/hashtag mocks wrap each post as `{ post, author }`. */
+function unwrapPostEntry(entry: unknown): unknown {
+  if (entry !== null && typeof entry === "object" && "post" in entry) {
+    return (entry as { post: unknown }).post;
+  }
+  return entry;
+}
 
 /** Parse `unknown` search response → `SearchPageWire | null` (no throw). */
 export function parseSearchPage(data: unknown): SearchPageWire | null {
@@ -31,9 +39,9 @@ export function parseSearchPage(data: unknown): SearchPageWire | null {
     const parsed = parseUser(entry);
     if (parsed) users.push(parsed);
   }
-  const items: FeedWireItem[] = [];
+  const items: Post[] = [];
   for (const entry of raw.items) {
-    const parsed = parseFeedWireItem(entry);
+    const parsed = parsePost(unwrapPostEntry(entry));
     if (parsed) items.push(parsed);
   }
   return {
@@ -69,7 +77,7 @@ function parseHashtagInfo(data: unknown): HashtagInfo | null {
 }
 
 export type HashtagPageWire = {
-  items: FeedWireItem[];
+  items: Post[];
   nextCursor: string | null;
   /** G2.2 header count; null when the server omits it (G1 compat). */
   tag: string | null;
@@ -92,9 +100,9 @@ export function parseHashtagPage(data: unknown): HashtagPageWire | null {
     logger.warn("[search] invalid hashtag page shape");
     return null;
   }
-  const items: FeedWireItem[] = [];
+  const items: Post[] = [];
   for (const entry of raw.items) {
-    const parsed = parseFeedWireItem(entry);
+    const parsed = parsePost(unwrapPostEntry(entry));
     if (parsed) items.push(parsed);
   }
   return {

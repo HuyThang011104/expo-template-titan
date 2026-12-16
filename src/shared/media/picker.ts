@@ -27,6 +27,10 @@ export type PickOptions = {
   allowsMultiple?: boolean;
   /** 0–1, passed straight to the picker. */
   quality?: number;
+  /** Seconds; caps video selection/capture. */
+  videoMaxDuration?: number;
+  /** Trim/crop UI inside the picker; the composer trims itself. */
+  allowsEditing?: boolean;
 };
 
 type RawAsset = {
@@ -79,6 +83,10 @@ export async function pickFromLibrary(
       mediaTypes: MEDIA_TYPES[kind],
       allowsMultipleSelection: options.allowsMultiple ?? false,
       quality: options.quality ?? 0.8,
+      ...(options.videoMaxDuration !== undefined
+        ? { videoMaxDuration: options.videoMaxDuration }
+        : {}),
+      allowsEditing: options.allowsEditing ?? false,
       exif: false,
     });
     return collectAssets(result);

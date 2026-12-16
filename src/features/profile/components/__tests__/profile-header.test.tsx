@@ -24,6 +24,10 @@ const stubUser = {
     messageAudience: "everyone",
     postVisibility: "public",
     tagAudience: "everyone",
+    isPrivate: false,
+    mentionAudience: "everyone",
+    storyAudience: "everyone",
+    sensitiveFilter: "allow",
   } as const,
 };
 
@@ -35,11 +39,32 @@ describe("ProfileHeader", () => {
     expect(screen.getByText("@ava")).toBeTruthy();
   });
 
-  it("renders bio/link/cover when present (G2.1)", async () => {
+  it("renders bio/cover when present (G2.1)", async () => {
     await render(<ProfileHeader user={stubUser} testID="profile-header-ava" />, { wrapper });
     expect(screen.getByTestId("profile-header-ava-bio")).toBeTruthy();
-    expect(screen.getByTestId("profile-header-ava-link")).toBeTruthy();
     expect(screen.getByTestId("profile-header-ava-cover")).toBeTruthy();
+  });
+
+  it("renders social link icons when provided", async () => {
+    await render(
+      <ProfileHeader
+        user={stubUser}
+        testID="profile-header-ava"
+        socialLinks={[
+          { platform: "facebook", url: "https://facebook.com/ava" },
+          { platform: "tiktok", url: "https://tiktok.com/@ava" },
+          { platform: "github", url: "https://github.com/ava" },
+          { platform: "website", url: "https://ava.example" },
+        ]}
+      />,
+      { wrapper },
+    );
+
+    expect(screen.getByTestId("profile-header-ava-social-links")).toBeTruthy();
+    expect(screen.getByTestId("profile-header-ava-social-links-facebook")).toBeTruthy();
+    expect(screen.getByTestId("profile-header-ava-social-links-tiktok")).toBeTruthy();
+    expect(screen.getByTestId("profile-header-ava-social-links-github")).toBeTruthy();
+    expect(screen.getByTestId("profile-header-ava-social-links-website")).toBeTruthy();
   });
 
   it("renders the one-line stats row (PF4.1)", async () => {
@@ -60,11 +85,11 @@ describe("ProfileHeader", () => {
     expect(screen.getByTestId("profile-following-count-ava")).toBeTruthy();
   });
 
-  it("omits bio/link/cover when null (G2.1)", async () => {
+  it("omits bio/cover/social links when absent (G2.1)", async () => {
     const minimal = { ...stubUser, bio: null, coverUrl: null, link: null };
     await render(<ProfileHeader user={minimal} testID="profile-header-min" />, { wrapper });
     expect(screen.queryByTestId("profile-header-min-bio")).toBeNull();
-    expect(screen.queryByTestId("profile-header-min-link")).toBeNull();
+    expect(screen.queryByTestId("profile-header-min-social-links")).toBeNull();
     expect(screen.queryByTestId("profile-header-min-cover")).toBeNull();
   });
 });

@@ -42,6 +42,10 @@ export default function SharedGroupLayout() {
       />
       <Stack.Screen name="dev-crash" options={headerOptions(theme, { title: "Dev crash" })} />
       <Stack.Screen
+        name="video-drafts"
+        options={headerOptions(theme, { title: "Drafts" })}
+      />
+      <Stack.Screen
         name="design-lab"
         options={headerOptions(theme, { title: "Design Lab" })}
       />
