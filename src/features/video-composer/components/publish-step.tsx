@@ -224,6 +224,17 @@ export function PublishStep({
     : Math.round(exporter.progress * 100);
   const coverReady =
     (draft.export !== null && !stale) || exporter.status === "ready";
+  // Tỉ lệ cover bám theo export (hoặc source upright khi chưa export)
+  // để video ngang 16:9 không bị ép khung 9:16.
+  const coverAspect = (() => {
+    if (draft.export) return draft.export.width / Math.max(1, draft.export.height);
+    const swap =
+      draft.source.rotationDegrees === 90 ||
+      draft.source.rotationDegrees === 270;
+    const w = swap ? draft.source.height : draft.source.width;
+    const h = swap ? draft.source.width : draft.source.height;
+    return w / Math.max(1, h);
+  })();
 
   async function handlePost(): Promise<void> {
     if (offline || busy || posted) return;
@@ -321,8 +332,9 @@ export function PublishStep({
             style={[
               styles.cover,
               {
-                backgroundColor: theme.color.surfaceMuted,
+                backgroundColor: "black",
                 borderRadius: theme.radius.md,
+                aspectRatio: coverAspect,
               },
             ]}
           >
@@ -563,7 +575,6 @@ const styles = StyleSheet.create({
   cover: {
     alignSelf: "center",
     width: 144,
-    aspectRatio: 9 / 16,
     overflow: "hidden",
   },
   coverImage: {

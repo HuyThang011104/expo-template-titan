@@ -214,6 +214,16 @@ export type CreateVideoDraftInput = {
 
 export function createVideoDraft(input: CreateVideoDraftInput): VideoDraft {
   const timestamp = (input.now ?? new Date()).toISOString();
+  // Video ngang mặc định "contain" để giữ trọn nội dung với nền đen,
+  // video dọc/vuông giữ "cover" như cũ.
+  const uprightLandscape = (() => {
+    const swap =
+      input.source.rotationDegrees === 90 ||
+      input.source.rotationDegrees === 270;
+    const w = swap ? input.source.height : input.source.width;
+    const h = swap ? input.source.width : input.source.height;
+    return w > h;
+  })();
   const draft: VideoDraft = {
     schemaVersion: VIDEO_DRAFT_SCHEMA_VERSION,
     id: input.id ?? createDraftId(),
@@ -227,7 +237,7 @@ export function createVideoDraft(input: CreateVideoDraftInput): VideoDraft {
     source: input.source,
     trim: input.trim,
     cover: { timeMs: 0, custom: false },
-    fit: "cover",
+    fit: uprightLandscape ? "contain" : "cover",
     overlays: { text: [], stickers: [], drawing: null },
     audio: { originalVolume: 1, music: null, voice: null },
     caption: "",

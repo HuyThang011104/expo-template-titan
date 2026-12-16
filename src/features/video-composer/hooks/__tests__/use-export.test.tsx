@@ -262,12 +262,14 @@ describe("useExport", () => {
       duration: 10,
     });
 
+    expect(args.width).toBe(1920);
+    expect(args.height).toBe(1080);
     expect(saveExport).toHaveBeenCalledWith(
       expect.objectContaining({
         status: "ready",
         path: paths.exportFile,
-        width: 1080,
-        height: 1920,
+        width: 1920,
+        height: 1080,
         durationMs: 10_000,
         fileSize: 4_000_000,
         createdAt: "2026-11-08T10:00:00.000Z",

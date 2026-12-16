@@ -237,14 +237,51 @@ export function createPreviewDrawFrame(options: {
   };
 }
 
+export type ExportSize = { width: number; height: number };
+
+function toEven(value: number): number {
+  const rounded = Math.round(value);
+  if (rounded <= 2) return 2;
+  return rounded % 2 === 0 ? rounded : rounded - 1;
+}
+
+/**
+ * Giữ tỉ lệ gốc của video.
+ *
+ * Trả về kích thước export vừa trong khung 1080×1920, cạnh dài tối đa 1920,
+ * không upscale (nguồn nhỏ giữ nguyên điểm ảnh). Nền đen lấp khoảng trống
+ * khi preview/container là 9:16 (`fit: "contain"` + `canvas.clear` đen).
+ * Rotation 90/270 được quy về kích thước upright trước khi tính.
+ */
+export function resolveExportSize(
+  sourceWidth: number,
+  sourceHeight: number,
+  rotationDegrees: number = 0,
+): ExportSize {
+  const upright = rotationDegrees === 90 || rotationDegrees === 270;
+  const w = upright ? sourceHeight : sourceWidth;
+  const h = upright ? sourceWidth : sourceHeight;
+  if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) {
+    return { width: EXPORT_WIDTH, height: EXPORT_HEIGHT };
+  }
+  const longSide = Math.max(w, h);
+  const scale =
+    longSide > EXPORT_MAX_LONG_SIDE ? EXPORT_MAX_LONG_SIDE / longSide : 1;
+  const width = toEven(w * scale);
+  const height = toEven(h * scale);
+  return { width, height };
+}
+
 export function buildExportOptions(
   outPath: string,
   includeAudio: boolean,
+  width: number = EXPORT_WIDTH,
+  height: number = EXPORT_HEIGHT,
 ): ExportOptions {
   return {
     outPath,
-    width: EXPORT_WIDTH,
-    height: EXPORT_HEIGHT,
+    width,
+    height,
     frameRate: EXPORT_FRAME_RATE,
     bitRate: EXPORT_BIT_RATE,
     codec: "h264",

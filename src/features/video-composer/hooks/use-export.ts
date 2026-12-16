@@ -31,8 +31,6 @@ import { logger } from "@/shared/observability/logger";
 import type { VideoDraft, VideoDraftExport } from "../types";
 import {
   EXPORT_COVER_MAX_BYTES,
-  EXPORT_HEIGHT,
-  EXPORT_WIDTH,
   assertExportFileSize,
   buildComposition,
   buildExportOptions,
@@ -41,6 +39,7 @@ import {
   elapsedBucket,
   hasAudibleAudio,
   resolveExportAudio,
+  resolveExportSize,
   resolveVideoMemoryBudget,
   sizeBucket,
   toEnginePath,
@@ -385,14 +384,21 @@ export function useExport(options: UseExportOptions): UseExportResult {
         trim: currentDraft.trim,
         audio: exportAudio,
       });
+      // Giữ tỉ lệ gốc: kích thước export bám theo source (upright),
+      // cạnh dài tối đa 1920. Nền đen do drawFrame fill đen + fit contain.
+      const exportSize = resolveExportSize(
+        currentDraft.source.width,
+        currentDraft.source.height,
+        currentDraft.source.rotationDegrees ?? 0,
+      );
       const drawFrame = createDrawFrame(
         currentDraft.fit,
         {
           overlays: currentDraft.overlays,
           resources: buildOverlayResources(
             currentDraft.overlays,
-            EXPORT_WIDTH,
-            EXPORT_HEIGHT,
+            exportSize.width,
+            exportSize.height,
           ),
         },
         currentDraft.source.mirror ?? false,
@@ -402,6 +408,8 @@ export function useExport(options: UseExportOptions): UseExportResult {
       const exportOptions = buildExportOptions(
         toEnginePath(currentPaths.exportTmp),
         includeAudio,
+        exportSize.width,
+        exportSize.height,
       );
 
       await engine.exportVideoComposition({
@@ -427,8 +435,8 @@ export function useExport(options: UseExportOptions): UseExportResult {
       if (controller.signal.aborted) throw createAbortError();
       setProgressSafe(0.9);
 
-      const exportSize = fs.sizeOf(currentPaths.exportTmp);
-      assertExportFileSize(exportSize);
+      const exportFileSize = fs.sizeOf(currentPaths.exportTmp);
+      assertExportFileSize(exportFileSize);
 
       const stats = engine.getVideoResourceStats();
       if (stats.budget && stats.budget.currentBytes > stats.budget.maxBytes) {
@@ -453,8 +461,8 @@ export function useExport(options: UseExportOptions): UseExportResult {
             inputPath: toEnginePath(currentPaths.exportTmp),
             timeMs: coverTimeMs,
             outputPath: toEnginePath(currentPaths.coverTmp),
-            maxWidth: EXPORT_WIDTH,
-            maxHeight: EXPORT_HEIGHT,
+            maxWidth: exportSize.width,
+            maxHeight: exportSize.height,
             quality: 0.85,
           });
         } catch {
@@ -481,10 +489,10 @@ export function useExport(options: UseExportOptions): UseExportResult {
       const nextExport: VideoDraftExport = {
         status: "ready",
         path: currentPaths.exportFile,
-        width: EXPORT_WIDTH,
-        height: EXPORT_HEIGHT,
+        width: exportSize.width,
+        height: exportSize.height,
         durationMs,
-        fileSize: exportSize,
+        fileSize: exportFileSize,
         createdAt: nowFn().toISOString(),
         errorCode: null,
       };
@@ -496,7 +504,7 @@ export function useExport(options: UseExportOptions): UseExportResult {
       const finished: ExportResult = {
         path: currentPaths.exportFile,
         coverPath: currentPaths.cover,
-        fileSize: exportSize,
+        fileSize: exportFileSize,
         durationMs,
         elapsedMs,
       };
@@ -505,7 +513,7 @@ export function useExport(options: UseExportOptions): UseExportResult {
       trackEvent(ANALYTICS_EVENTS.videoExportSucceeded, {
         durationBucket: durationBucket(durationMs),
         elapsedBucket: elapsedBucket(elapsedMs),
-        outputSizeBucket: sizeBucket(exportSize),
+        outputSizeBucket: sizeBucket(exportFileSize),
       });
       return finished;
     } catch (failure) {
