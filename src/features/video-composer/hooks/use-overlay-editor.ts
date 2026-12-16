@@ -35,6 +35,8 @@ export type NewTextOverlayInput = {
   align: VideoTextAlign;
   background: boolean;
   backgroundColor: string;
+  outline?: boolean;
+  outlineColor?: string;
   fontSize?: number;
   opacity?: number;
 };
@@ -68,6 +70,8 @@ export type UseOverlayEditorResult = {
         | "align"
         | "background"
         | "backgroundColor"
+        | "outline"
+        | "outlineColor"
         | "opacity"
       >
     >,
@@ -106,6 +110,8 @@ export function createTextOverlay(
     align: input.align,
     background: input.background,
     backgroundColor: input.backgroundColor,
+    outline: input.outline ?? false,
+    outlineColor: input.outlineColor ?? "#000000",
     x: 0.5,
     y: 0.5,
     scale: 1,

@@ -46,6 +46,9 @@ const textOverlaySchema = z.object({
   align: z.enum(["left", "center", "right"]),
   background: z.boolean(),
   backgroundColor: z.string().min(1),
+  // P1 outline: defaults keep drafts written before P1 readable.
+  outline: z.boolean().default(false),
+  outlineColor: z.string().min(1).default("#000000"),
 });
 
 const stickerOverlaySchema = z.object({

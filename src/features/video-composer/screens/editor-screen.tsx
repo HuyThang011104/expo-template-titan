@@ -168,10 +168,11 @@ export function EditorScreen({
     if (id) void hapticLight();
   };
 
-  const handleDelete = (): void => {
-    if (!editor.selectedOverlay) return;
+  const handleDelete = (id?: string): void => {
+    const targetId = id ?? editor.selectedOverlay?.id;
+    if (!targetId) return;
     void hapticWarning();
-    editor.removeLayer(editor.selectedOverlay.id);
+    editor.removeLayer(targetId);
   };
 
   const openNewText = (): void => {
@@ -195,6 +196,8 @@ export function EditorScreen({
         background: layer.background,
         backgroundColor: layer.backgroundColor,
         ["fontSize"]: layer.fontSize,
+        outline: layer.outline,
+        outlineColor: layer.outlineColor,
         opacity: layer.opacity,
       },
     });
@@ -214,9 +217,18 @@ export function EditorScreen({
         align: input.align,
         background: input.background,
         backgroundColor: input.backgroundColor,
+        outline: input.outline,
+        outlineColor: input.outlineColor,
         opacity: input.opacity,
       });
     }
+    setTextSheet(null);
+  };
+
+  const handleDeleteTextSheet = (): void => {
+    if (textSheet?.mode !== "edit") return;
+    void hapticWarning();
+    editor.removeLayer(textSheet.layerId);
     setTextSheet(null);
   };
 
@@ -237,11 +249,13 @@ export function EditorScreen({
         height={stageHeight}
         fit={draft.fit}
         liveOverlays={editor.liveOverlays}
+        resources={resources}
         selected={editor.selectedOverlay}
         accessibilityLabel={stageLabel}
         onSelect={handleSelect}
         onCommit={editor.commitLive}
         onEditText={openEditText}
+        onDelete={handleDelete}
         testID="video-editor-stage"
       />
 
@@ -455,6 +469,8 @@ export function EditorScreen({
         initial={textSheet?.initial ?? DEFAULT_TEXT_INPUT}
         onCancel={() => setTextSheet(null)}
         onDone={finishText}
+        onDelete={handleDeleteTextSheet}
+        showDelete={textSheet?.mode === "edit"}
       />
 
       <AudioSheet

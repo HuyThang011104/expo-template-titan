@@ -179,11 +179,30 @@ function textStyles(
     family === FALLBACK_FAMILY
       ? [family, SYSTEM_FALLBACK_FAMILY]
       : [family, FALLBACK_FAMILY, SYSTEM_FALLBACK_FAMILY];
+  // P1 outline: Skia paragraphs have no stroke style, so simulate it with
+  // 8 shadows around the glyphs in the outline color (TikTok classic look).
+  // Same pass runs in preview and export, so WYSIWYG holds.
+  const outlineWidth = layer.outline ? Math.max(1, sizePx * 0.12) : 0;
+  const outlineColor = Skia.Color(layer.outlineColor ?? "#000000");
   const textStyle: SkTextStyle = {
     color: Skia.Color(layer.color),
     fontFamilies,
     ["fontSize"]: sizePx,
     locale: "vi",
+    ...(outlineWidth > 0
+      ? {
+          shadows: [
+            { color: outlineColor, offset: { x: outlineWidth, y: 0 }, blurRadius: 0 },
+            { color: outlineColor, offset: { x: -outlineWidth, y: 0 }, blurRadius: 0 },
+            { color: outlineColor, offset: { x: 0, y: outlineWidth }, blurRadius: 0 },
+            { color: outlineColor, offset: { x: 0, y: -outlineWidth }, blurRadius: 0 },
+            { color: outlineColor, offset: { x: outlineWidth, y: outlineWidth }, blurRadius: 0 },
+            { color: outlineColor, offset: { x: -outlineWidth, y: outlineWidth }, blurRadius: 0 },
+            { color: outlineColor, offset: { x: outlineWidth, y: -outlineWidth }, blurRadius: 0 },
+            { color: outlineColor, offset: { x: -outlineWidth, y: -outlineWidth }, blurRadius: 0 },
+          ],
+        }
+      : {}),
   };
   const paragraphStyle: SkParagraphStyle = {
     textAlign:
@@ -260,6 +279,7 @@ function buildTextResource(
     maxWidth,
     background,
     backgroundPaint,
+    outlineWidth: layer.outline ? Math.max(1, fontSize * 0.12) : 0,
   };
 }
 

@@ -22,6 +22,8 @@ function textLayer(id = "text-1", z = 1): VideoTextOverlay {
     align: "center",
     background: false,
     backgroundColor: "#000",
+    outline: false,
+    outlineColor: "#000000",
     x: 0.5,
     y: 0.5,
     scale: 1,
@@ -155,6 +157,41 @@ describe("useOverlayEditor", () => {
     const next = onChange.mock.calls[0][0] as VideoDraftOverlays;
     expect(next.text[0].x).toBe(0.25);
     expect(next.text[0].y).toBe(0.75);
+  });
+
+  it("P1: defaults outline off and patches outline without moving the layer", async () => {
+    const onChange = jest.fn();
+    const onFitChange = jest.fn();
+    const { result } = await renderHook(() =>
+      useOverlayEditor({
+        overlays: baseOverlays(),
+        fit: "cover",
+        onChange,
+        onFitChange,
+      }),
+    );
+
+    const box: { current: VideoTextOverlay | null } = { current: null };
+    await act(async () => {
+      box.current = result.current.addText({
+        ...input(),
+        outline: true,
+        outlineColor: "#000000",
+      });
+    });
+    expect(box.current?.outline).toBe(true);
+    expect(box.current?.outlineColor).toBe("#000000");
+
+    await act(async () => {
+      result.current.updateText("text-1", {
+        outline: true,
+        outlineColor: "#000000",
+      });
+    });
+    const next = onChange.mock.calls.at(-1)[0] as VideoDraftOverlays;
+    expect(next.text[0].outline).toBe(true);
+    expect(next.text[0].x).toBe(0.5);
+    expect(next.text[0].y).toBe(0.5);
   });
 
   it("blocks adding text beyond the limit", async () => {

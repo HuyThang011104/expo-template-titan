@@ -74,6 +74,9 @@ export type VideoTextOverlay = OverlayBase & {
   align: VideoTextAlign;
   background: boolean;
   backgroundColor: string;
+  /** P1 TikTok-lite: stroke outline around glyphs (Skia shadows). */
+  outline: boolean;
+  outlineColor: string;
 };
 
 export type VideoStickerOverlay = OverlayBase & {

@@ -1,10 +1,12 @@
 /**
- * Text editor sheet (VC2.2, spec §4.6).
+ * Text editor sheet — P1 TikTok-lite (spec §4.6).
  *
- * Native page sheet with a multiline input (200 chars), 3 fonts, 6 colors,
- * 3 alignments, background pill toggle, and opacity 0.3–1. No font-size slider:
- * the layer is scaled by gesture instead. Done commits; Cancel reverts a new
- * layer (the parent never adds it until Done).
+ * TikTok-style presets (classic / pill / dark / bare) mapping to
+ * color + background + outline, 3 fonts, 6 colors, 3 alignments,
+ * outline toggle, opacity 0.3–1, and delete in edit mode.
+ * No font-size slider: the layer is scaled by gesture instead.
+ * Done commits; Cancel reverts a new layer (the parent never adds
+ * it until Done).
  */
 
 import { Slider } from "@expo/ui/community/slider";
@@ -53,15 +55,93 @@ export type TextEditorSheetProps = {
   initial: NewTextOverlayInput;
   onCancel: () => void;
   onDone: (input: NewTextOverlayInput) => void;
+  /** P1: edit mode shows a delete button; parent removes the layer. */
+  onDelete?: () => void;
+  showDelete?: boolean;
 };
+
+export type TextPresetId = "classic" | "pill" | "dark" | "bare";
+
+const OUTLINE_DARK = "#000000";
+
+export const TEXT_PRESETS: {
+  id: TextPresetId;
+  labelKey: string;
+  patch: Pick<
+    NewTextOverlayInput,
+    "color" | "background" | "backgroundColor" | "outline" | "outlineColor"
+  >;
+}[] = [
+  {
+    id: "classic",
+    labelKey: "videoText.presetClassic",
+    patch: {
+      color: "#FFFFFF",
+      background: false,
+      backgroundColor: OVERLAY_BACKGROUND_DEFAULT,
+      outline: true,
+      outlineColor: OUTLINE_DARK,
+    },
+  },
+  {
+    id: "pill",
+    labelKey: "videoText.presetPill",
+    patch: {
+      color: "#000000",
+      background: true,
+      backgroundColor: "#FFFFFF",
+      outline: false,
+      outlineColor: OUTLINE_DARK,
+    },
+  },
+  {
+    id: "dark",
+    labelKey: "videoText.presetDark",
+    patch: {
+      color: "#FFFFFF",
+      background: true,
+      backgroundColor: "rgba(0,0,0,0.6)",
+      outline: false,
+      outlineColor: OUTLINE_DARK,
+    },
+  },
+  {
+    id: "bare",
+    labelKey: "videoText.presetBare",
+    patch: {
+      color: "#FFFFFF",
+      background: false,
+      backgroundColor: OVERLAY_BACKGROUND_DEFAULT,
+      outline: false,
+      outlineColor: OUTLINE_DARK,
+    },
+  },
+];
+
+export function presetFor(
+  input: Pick<NewTextOverlayInput, "color" | "background" | "outline">,
+): TextPresetId | null {
+  for (const preset of TEXT_PRESETS) {
+    if (
+      preset.patch.color === input.color &&
+      preset.patch.background === input.background &&
+      preset.patch.outline === input.outline
+    ) {
+      return preset.id;
+    }
+  }
+  return null;
+}
 
 export const DEFAULT_TEXT_INPUT: NewTextOverlayInput = {
   text: "",
   font: "sans",
-  color: OVERLAY_TEXT_COLORS[0].hex,
+  color: "#FFFFFF",
   align: "center",
-  background: true,
+  background: false,
   backgroundColor: OVERLAY_BACKGROUND_DEFAULT,
+  outline: true,
+  outlineColor: OUTLINE_DARK,
 };
 
 export function TextEditorSheet({
@@ -70,6 +150,8 @@ export function TextEditorSheet({
   initial,
   onCancel,
   onDone,
+  onDelete,
+  showDelete = false,
 }: TextEditorSheetProps) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
@@ -78,9 +160,23 @@ export function TextEditorSheet({
   const [color, setColor] = useState(initial.color);
   const [align, setAlign] = useState<VideoTextAlign>(initial.align);
   const [background, setBackground] = useState(initial.background);
+  const [backgroundColor, setBackgroundColor] = useState(
+    initial.backgroundColor,
+  );
+  const [outline, setOutline] = useState(initial.outline ?? false);
   const [opacity, setOpacity] = useState(initial.opacity ?? 1);
 
   const canSave = text.trim().length > 0;
+  const activePreset = presetFor({ color, background, outline });
+
+  const applyPreset = (id: TextPresetId): void => {
+    const preset = TEXT_PRESETS.find((item) => item.id === id);
+    if (!preset) return;
+    setColor(preset.patch.color);
+    setBackground(preset.patch.background);
+    setBackgroundColor(preset.patch.backgroundColor);
+    setOutline(preset.patch.outline ?? false);
+  };
 
   const handleDone = (): void => {
     if (!canSave) return;
@@ -90,8 +186,12 @@ export function TextEditorSheet({
       color,
       align,
       background,
-      backgroundColor: initial.backgroundColor,
+      backgroundColor: background
+        ? backgroundColor
+        : OVERLAY_BACKGROUND_DEFAULT,
       ["fontSize"]: initial.fontSize,
+      outline,
+      outlineColor: initial.outlineColor ?? OUTLINE_DARK,
       opacity,
     });
   };
@@ -151,6 +251,22 @@ export function TextEditorSheet({
             placeholder={t("videoText.placeholder")}
             testID="video-text-input"
           />
+
+          <ControlGroup label={t("videoText.preset")}>
+            <View style={styles.row}>
+              {TEXT_PRESETS.map((preset) => (
+                <View key={preset.id} style={styles.flex}>
+                  <Button
+                    title={t(preset.labelKey)}
+                    size="sm"
+                    variant={activePreset === preset.id ? "primary" : "secondary"}
+                    onPress={() => applyPreset(preset.id)}
+                    testID={`video-text-preset-${preset.id}`}
+                  />
+                </View>
+              ))}
+            </View>
+          </ControlGroup>
 
           <ControlGroup label={t("videoText.font")}>
             <View style={styles.row}>
@@ -212,6 +328,19 @@ export function TextEditorSheet({
             />
           </ControlGroup>
 
+          <ControlGroup label={t("videoText.outline")}>
+            <Button
+              title={
+                outline ? t("videoText.outlineOn") : t("videoText.outlineOff")
+              }
+              size="sm"
+              icon={outline ? "check" : "close"}
+              variant={outline ? "primary" : "secondary"}
+              onPress={() => setOutline((value) => !value)}
+              testID="video-text-outline"
+            />
+          </ControlGroup>
+
           <ControlGroup
             label={`${t("videoText.opacity")} ${Math.round(opacity * 100)}%`}
           >
@@ -227,6 +356,17 @@ export function TextEditorSheet({
               }
             />
           </ControlGroup>
+
+          {showDelete && onDelete ? (
+            <Button
+              title={t("videoText.delete")}
+              size="sm"
+              variant="danger"
+              icon="trash"
+              onPress={onDelete}
+              testID="video-text-delete"
+            />
+          ) : null}
         </ScrollView>
       </KeyboardAvoidingView>
     </Modal>

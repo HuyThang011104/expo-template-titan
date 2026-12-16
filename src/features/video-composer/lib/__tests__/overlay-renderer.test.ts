@@ -19,7 +19,10 @@ import {
   patchOverlayTransform,
   removeOverlayById,
   stickerBounds,
+  textSelectionBounds,
+  textSelectionBoundsWithSize,
   topmostOverlayAt,
+  topmostOverlayAtWithMetrics,
   type OverlayDrawResources,
 } from "../overlay-renderer";
 
@@ -37,6 +40,8 @@ function textLayer(overrides: Partial<VideoTextOverlay> = {}): VideoTextOverlay 
     align: "center",
     background: false,
     backgroundColor: "#000000",
+    outline: false,
+    outlineColor: "#000000",
     x: 0.5,
     y: 0.5,
     scale: 1,
@@ -260,6 +265,7 @@ describe("drawOverlays", () => {
           maxWidth: 900,
           background: null,
           backgroundPaint: null,
+          outlineWidth: 0,
         },
       },
       stickers: {
@@ -278,6 +284,60 @@ describe("drawOverlays", () => {
       opacityPaint: paint,
     } as unknown as OverlayDrawResources;
   }
+
+  it("P1: selection box uses real paragraph metrics, not the heuristic", () => {
+    const layer = textLayer({ background: false, outline: false });
+    const real = textSelectionBounds(
+      layer,
+      {
+        id: "text-1",
+        paragraph: {},
+        drawX: 0,
+        drawY: 0,
+        width: 200,
+        height: 60,
+        maxWidth: 900,
+        background: null,
+        backgroundPaint: null,
+        outlineWidth: 0,
+      } as unknown as OverlayDrawResources["text"][string],
+      WIDTH,
+      HEIGHT,
+    );
+    expect(real.halfWidth).toBe(100);
+    expect(real.halfHeight).toBe(30);
+
+    const withChrome = textLayer({ background: true, outline: true });
+    const padded = textSelectionBoundsWithSize(
+      withChrome,
+      { width: 200, height: 60, outlineWidth: 7 },
+      WIDTH,
+      HEIGHT,
+    );
+    // background pill (fontSize 0.06 * 1000 * 0.35 = 21) + outline (7)
+    expect(padded.halfWidth).toBe(100 + 21 + 7);
+    expect(padded.halfHeight).toBe(30 + 21 + 7);
+  });
+
+  it("P1: worklet-safe hit test prefers the real box over the heuristic", () => {
+    const layer = textLayer({ id: "t", text: "Hi", x: 0.5, y: 0.5 });
+    const tree = overlays({ text: [layer] });
+    // Far outside the tiny "Hi" box but inside the wide heuristic box.
+    const probeX = 500 + 150;
+    expect(
+      topmostOverlayAt(tree, probeX, 500, WIDTH, HEIGHT)?.id,
+    ).not.toBeNull();
+    expect(
+      topmostOverlayAtWithMetrics(
+        tree,
+        { t: { width: 40, height: 30, outlineWidth: 0 } },
+        probeX,
+        500,
+        WIDTH,
+        HEIGHT,
+      ),
+    ).toBeNull();
+  });
 
   it("draws strokes, then stickers, then text", () => {
     const { calls, canvas } = fakeCanvas();

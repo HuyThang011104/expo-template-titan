@@ -166,6 +166,15 @@
     "background": "Nền",
     "backgroundOn": "Bật",
     "backgroundOff": "Tắt",
+    "outline": "Viền chữ",
+    "outlineOn": "Bật",
+    "outlineOff": "Tắt",
+    "preset": "Kiểu",
+    "presetClassic": "Classic",
+    "presetPill": "Pill",
+    "presetDark": "Nền tối",
+    "presetBare": "Trơn",
+    "delete": "Xóa chữ",
     "opacity": "Độ mờ"
   },
   "videoSticker": {

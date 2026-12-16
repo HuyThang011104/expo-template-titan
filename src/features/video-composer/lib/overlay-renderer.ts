@@ -42,6 +42,8 @@ export type OverlayTextResource = {
   maxWidth: number;
   background: SkRRect | null;
   backgroundPaint: SkPaint | null;
+  /** P1: stroke width used for the outline shadows, in px (0 when off). */
+  outlineWidth: number;
 };
 
 export type OverlayStickerResource = {
@@ -168,6 +170,66 @@ export function estimateTextBounds(
   };
 }
 
+/**
+ * P1: selection box from the real Skia paragraph metrics. `resource.width`
+ * is the longest line and `resource.height` the paragraph height; padding
+ * mirrors `buildTextResource` (background pill + outline stroke) so the RN
+ * box matches what `drawOverlays` paints. Falls back to the heuristic when
+ * the resource is missing (first frame, decode failure).
+ */
+/** Lightweight paragraph metrics safe to pass into gesture worklets. */
+export type TextLayerMetrics = {
+  width: number;
+  height: number;
+  outlineWidth: number;
+};
+
+export function textSelectionBounds(
+  overlay: VideoTextOverlay,
+  resource: OverlayTextResource | null | undefined,
+  width: number,
+  height: number,
+): OverlayBounds {
+  "worklet";
+  if (!resource) return estimateTextBounds(overlay, width, height);
+  const shortSideBox = shortSideOf(width, height);
+  const fontSizeBox = Math.max(1, overlay.fontSize * shortSideBox);
+  const backgroundPaddingBox = overlay.background ? fontSizeBox * 0.35 : 0;
+  const paddingBox =
+    backgroundPaddingBox + (resource.outlineWidth ?? 0);
+  return {
+    centerX: overlay.x * width,
+    centerY: overlay.y * height,
+    halfWidth: resource.width / 2 + paddingBox,
+    halfHeight: resource.height / 2 + paddingBox,
+    rotation: overlay.rotation,
+    scale: overlay.scale,
+  };
+}
+
+/** Same box as `textSelectionBounds` but from plain numbers (worklet-safe). */
+export function textSelectionBoundsWithSize(
+  overlay: VideoTextOverlay,
+  size: TextLayerMetrics | null | undefined,
+  width: number,
+  height: number,
+): OverlayBounds {
+  "worklet";
+  if (!size) return estimateTextBounds(overlay, width, height);
+  const shortSide = shortSideOf(width, height);
+  const fontSize = Math.max(1, overlay.fontSize * shortSide);
+  const backgroundPadding = overlay.background ? fontSize * 0.35 : 0;
+  const padding = backgroundPadding + (size.outlineWidth ?? 0);
+  return {
+    centerX: overlay.x * width,
+    centerY: overlay.y * height,
+    halfWidth: size.width / 2 + padding,
+    halfHeight: size.height / 2 + padding,
+    rotation: overlay.rotation,
+    scale: overlay.scale,
+  };
+}
+
 export function stickerBounds(
   overlay: VideoStickerOverlay,
   width: number,
@@ -217,11 +279,12 @@ export function hitTestOverlay(
   overlay: VideoTextOverlay | VideoStickerOverlay,
   width: number,
   height: number,
+  resources?: OverlayDrawResources | null,
 ): boolean {
   "worklet";
   const bounds =
     overlay.kind === "text"
-      ? estimateTextBounds(overlay, width, height)
+      ? textSelectionBounds(overlay, resources?.text[overlay.id], width, height)
       : stickerBounds(overlay, width, height);
   return hitTestBounds(pointX, pointY, bounds);
 }
@@ -229,6 +292,33 @@ export function hitTestOverlay(
 /** Topmost text/sticker under a point, or null. Drawing is not selectable. */
 export function topmostOverlayAt(
   overlays: VideoDraftOverlays,
+  pointX: number,
+  pointY: number,
+  width: number,
+  height: number,
+  resources?: OverlayDrawResources | null,
+): VideoTextOverlay | VideoStickerOverlay | null {
+  "worklet";
+  const candidates: (VideoTextOverlay | VideoStickerOverlay)[] = [
+    ...overlays.text,
+    ...overlays.stickers,
+  ].sort((a, b) => b.z - a.z);
+
+  for (const overlay of candidates) {
+    if (hitTestOverlay(pointX, pointY, overlay, width, height, resources))
+      return overlay;
+  }
+  return null;
+}
+
+/**
+ * Worklet-safe hit test using pre-extracted paragraph sizes. `resources`
+ * holds Skia objects and cannot cross into the gesture worklet, so the
+ * canvas syncs only `{width,height,outlineWidth}` per text id.
+ */
+export function topmostOverlayAtWithMetrics(
+  overlays: VideoDraftOverlays,
+  metrics: Record<string, TextLayerMetrics>,
   pointX: number,
   pointY: number,
   width: number,
@@ -241,7 +331,11 @@ export function topmostOverlayAt(
   ].sort((a, b) => b.z - a.z);
 
   for (const overlay of candidates) {
-    if (hitTestOverlay(pointX, pointY, overlay, width, height)) return overlay;
+    const bounds =
+      overlay.kind === "text"
+        ? textSelectionBoundsWithSize(overlay, metrics[overlay.id], width, height)
+        : stickerBounds(overlay, width, height);
+    if (hitTestBounds(pointX, pointY, bounds)) return overlay;
   }
   return null;
 }
